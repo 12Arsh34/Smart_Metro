@@ -1,106 +1,35 @@
-import CoachCompartment from './CoachCompartment';
-import PlatformAccess from './PlatformAccess';
+import { AlertCircle, CheckCircle2, CircleDashed } from 'lucide-react';
+import { getDensityConfig } from '../utils/densityUtils';
 
-// Coupling joint between two coaches
-function CoachJoint() {
-  return (
-    <div className="flex flex-col items-center justify-center flex-shrink-0 w-4">
-      <div className="w-1 h-10 bg-slate-300 rounded"></div>
-      <div className="w-4 h-1.5 bg-slate-400 rounded-full -mt-1 -mb-1 z-10"></div>
-      <div className="w-1 h-10 bg-slate-300 rounded"></div>
+export default function TrainVisualization({ coaches = [], coachIds = [], recommendation }) {
+  const byId = new Map(coaches.map((coach) => [Number(coach.id), coach]));
+  const ids = coachIds.length ? coachIds : [...byId.keys()];
+  return <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+      <div><div className="text-[10px] font-bold uppercase tracking-[.18em] text-blue-700">Coach occupancy estimate</div><h2 className="mt-1 text-lg font-bold text-slate-900">Four-coach crowd distribution</h2></div>
+      <div className="text-[10px] text-slate-500">Validated image-based passenger estimates · seat occupancy is not inferred</div>
     </div>
-  );
-}
-
-export default function TrainVisualization({ coaches, recommendation, station }) {
-  const recommendedId = recommendation.coach_id;
-
-  return (
-    <div className="card p-5">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <div className="section-label mb-0.5">Live Train Occupancy</div>
-          <div className="section-title">Coach-Level Crowd Distribution & Available Capacity</div>
-        </div>
-        <div className="text-[10px] text-slate-400 font-medium text-right">
-          {coaches.some((c) => c.source === 'vision') ? (
-            <>
-              <div>Camera-detected people (vision coaches) / simulated load units (others)</div>
-              <div className="text-slate-500 font-semibold">Vision capacity: {coaches.find((c) => c.source === 'vision').capacity} people per coach</div>
-            </>
-          ) : (
-            <>
-              <div>Simulated load units per coach</div>
-              <div className="text-slate-500 font-semibold">Capacity: 100 units per coach</div>
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Train + Platform */}
-      <div className="overflow-x-auto no-scrollbar">
-        <div className="min-w-[720px] flex items-start gap-0 pb-4 mt-8">
-
-          {/* Front engine cap */}
-          <div className="flex-shrink-0 flex flex-col justify-end self-stretch">
-            <div className="w-5 h-16 bg-gradient-to-r from-slate-600 to-slate-500 rounded-l-full mb-3 flex items-center justify-center">
-              <div className="w-1 h-6 bg-slate-400 rounded-full"></div>
-            </div>
-            <div className="h-3 bg-slate-700 rounded-l-sm"></div>
-            <div className="h-1 bg-slate-800 rounded-l"></div>
-          </div>
-
-          {/* 4 coaches */}
-          {coaches.map((coach, i) => (
-            <div key={coach.id} className="flex items-start flex-1 min-w-0">
-              {i > 0 && <CoachJoint />}
-              <CoachCompartment
-                coach={coach}
-                isRecommended={coach.id === recommendedId}
-                stationName={station.current}
-              />
-            </div>
-          ))}
-
-          {/* Rear cap */}
-          <div className="flex-shrink-0 flex flex-col justify-end self-stretch">
-            <div className="w-5 h-16 bg-gradient-to-l from-slate-600 to-slate-500 rounded-r-full mb-3"></div>
-            <div className="h-3 bg-slate-700 rounded-r-sm"></div>
-            <div className="h-1 bg-slate-800 rounded-r"></div>
-          </div>
-
-          {/* Platform access section — to right of Coach 4 */}
-          <div className="ml-4 self-center">
-            <PlatformAccess />
-          </div>
-        </div>
-      </div>
-
-      {/* Track rail */}
-      <div className="mt-1 mx-2">
-        <div className="h-1 bg-slate-300 rounded-full w-full max-w-xl"></div>
-        <div className="flex justify-between mt-0.5 max-w-xl">
-          {[...Array(12)].map((_, i) => (
-            <div key={i} className="w-0.5 h-2 bg-slate-300 rounded-full"></div>
-          ))}
-        </div>
-      </div>
-
-      {/* Density legend */}
-      <div className="flex flex-wrap items-center gap-4 mt-4 pt-3 border-t border-slate-100">
-        <span className="text-[9px] font-bold tracking-widest uppercase text-slate-400">Density Scale:</span>
-        {[
-          { label: 'LOW (0–40%)', color: 'bg-emerald-500' },
-          { label: 'MODERATE (41–65%)', color: 'bg-amber-500' },
-          { label: 'HIGH (66–85%)', color: 'bg-orange-500' },
-          { label: 'CRITICAL (>85%)', color: 'bg-red-500' },
-        ].map((d, i) => (
-          <div key={i} className="flex items-center gap-1.5">
-            <div className={`w-2.5 h-2.5 rounded-sm ${d.color}`}></div>
-            <span className="text-[10px] font-medium text-slate-500">{d.label}</span>
-          </div>
-        ))}
-      </div>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {ids.map((id) => {
+        const coach = byId.get(Number(id));
+        const vision = coach?.source === 'vision' ? coach.vision : null;
+        const hasValue = !!coach && !!vision && Number.isFinite(coach.occupancy_percentage);
+        const current = hasValue && vision.live;
+        const density = hasValue ? getDensityConfig(coach.density_status) : null;
+        const recommended = recommendation && Number(recommendation.coach_id) === Number(id);
+        const statusText = !hasValue ? 'NO LIVE FEED' : current ? 'CURRENT ESTIMATE' : 'STALE · LAST VALID ESTIMATE';
+        const Icon = current ? CheckCircle2 : hasValue ? AlertCircle : CircleDashed;
+        return <article key={id} className={`rounded-xl border p-4 ${recommended ? 'border-blue-400 ring-2 ring-blue-100' : hasValue ? density.borderColor : 'border-slate-200'} ${hasValue ? density.bgColor : 'bg-slate-50'}`}>
+          <div className="flex items-start justify-between gap-2"><div><div className="text-[9px] font-bold uppercase tracking-widest text-slate-500">Coach</div><h3 className="text-xl font-black text-slate-900">C{id}</h3></div>{recommended && <span className="rounded-full bg-blue-700 px-2 py-1 text-[8px] font-bold tracking-widest text-white">RECOMMENDED</span>}</div>
+          <div className="mt-4 flex items-end gap-2"><span className="text-3xl font-black text-slate-900">{hasValue ? coach.current_load : '—'}</span><span className="pb-1 text-xs text-slate-500">{hasValue ? `/ ${coach.capacity} people` : 'passengers'}</span></div>
+          <div className="mt-1 text-xs font-semibold text-slate-600">Occupancy {hasValue ? `${coach.occupancy_percentage}%` : '—'}</div>
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/80"><div className="h-full rounded-full" style={{ width: hasValue ? `${Math.min(100, coach.occupancy_percentage)}%` : '0%', backgroundColor: density?.hex || '#cbd5e1' }} /></div>
+          <div className="mt-3 flex items-center justify-between gap-2"><span className={`rounded-full border px-2 py-1 text-[9px] font-black tracking-wider ${hasValue ? `${density.bgColor} ${density.borderColor} ${density.textColor}` : 'border-slate-200 bg-white text-slate-500'}`}>{hasValue ? coach.density_status : 'UNAVAILABLE'}</span><span className="text-[10px] text-slate-600">Free {hasValue ? `${coach.available_capacity} people` : '—'}</span></div>
+          <div className="mt-3 flex items-center gap-1.5 border-t border-slate-200/70 pt-2 text-[9px] font-bold tracking-wide text-slate-600"><Icon className="h-3.5 w-3.5" />{statusText}</div>
+          <div className="mt-1 text-[9px] text-slate-500">{hasValue ? `Last analysis · ${vision.timestamp}` : 'Waiting for a validated frame analysis'}</div>
+          {coach?.source === 'simulation' && <div className="mt-1 text-[9px] font-semibold text-amber-700">Development fixture data · not passenger telemetry</div>}
+        </article>;
+      })}
     </div>
-  );
+  </section>;
 }

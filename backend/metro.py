@@ -1,6 +1,6 @@
 # metro.py — Coach domain model.
 # This is the ONLY place where per-coach calculations live.
-# Swap the data source (CSV → load-cell → YOLO) without touching this file.
+# Coach domain model shared by simulation and validated vision telemetry sources.
 
 from config import COACH_CAPACITY_KG, NUM_COACHES
 from logic import get_density_status

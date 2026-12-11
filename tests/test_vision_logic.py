@@ -228,17 +228,6 @@ def test_reference_image_roundtrip(tmp_path):
     assert SeatMapper.from_file(path, "C1").reference_image == "reference_frames/C1.jpg"
 
 
-def test_nested_fragment_boxes_are_suppressed():
-    from vision.detector import PersonDetector
-    from vision.types import Detection
-    full = Detection((100, 100, 300, 500), 0.9, 1)
-    fragment = Detection((120, 100, 280, 300), 0.5, 2)          # upper body nested in the full box
-    twin = Detection((100, 105, 296, 500), 0.4, 3)              # same person, same feet
-    neighbour = Detection((280, 150, 400, 500), 0.6, 4)         # genuinely different person
-    kept = {d.track_id for d in PersonDetector.suppress_fragments([full, fragment, twin, neighbour])}
-    assert kept == {1, 4}
-
-
 def test_tall_truncated_box_outside_seats_is_standing_only_when_enabled(mapper):
     tall = person(1, 450, 480, w=100, h=380)  # bottom edge == frame height (480), outside every seat
     for _ in range(5):

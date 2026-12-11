@@ -6,4 +6,10 @@ videos/*.mp4
 videos/last.jpg
 models/*.pt
 backend/data/evaluation_log.json
+backend/data/users.json
+backend/storage/
+*.sqlite3
 *.tmp
+.env
+.env.*
+!.env.example

@@ -1,31 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getEvaluation, getVisionState } from '../services/api';
+import { getEvaluation, getVisionState, getHealth } from '../services/api';
 
 /**
  * Polls the backend's vision endpoints so the dashboard follows the edge node in real time.
- * The frontend never talks to YOLO or the camera: it only reads Flask's latest telemetry.
+ * The frontend reads the latest validated image telemetry and ground-truth metrics.
  * Failures keep the last good data and surface a flag instead of throwing.
  */
-export default function useLiveData(intervalMs = 1500) {
+export default function useLiveData(intervalMs = 5000, isAdmin = false) {
   const [vision, setVision] = useState(null);
   const [evaluation, setEvaluation] = useState(null);
   const [offline, setOffline] = useState(false);
+  const [health, setHealth] = useState(null);
   const busy = useRef(false);
 
   const refresh = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
     try {
-      const [v, e] = await Promise.all([getVisionState(), getEvaluation()]);
+      const visionPromise = getVisionState();
+      const healthPromise = getHealth();
+      const evaluationPromise = isAdmin ? getEvaluation() : Promise.resolve(null);
+      const [v, e, h] = await Promise.all([visionPromise, evaluationPromise, healthPromise]);
       setVision(v);
       setEvaluation(e);
+      setHealth(h);
       setOffline(false);
     } catch {
       setOffline(true);
     } finally {
       busy.current = false;
     }
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     refresh();
@@ -33,5 +38,5 @@ export default function useLiveData(intervalMs = 1500) {
     return () => clearInterval(id);
   }, [refresh, intervalMs]);
 
-  return { vision, evaluation, offline, refresh };
+  return { vision, evaluation, health, offline, refresh };
 }

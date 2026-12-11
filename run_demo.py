@@ -1,11 +1,11 @@
-"""One-command demo: sample video -> YOLO -> tracking -> seat polygons -> telemetry -> Flask -> React.
+"""One-command camera demo: sampled image -> Groq Vision -> Flask -> React.
 
     python run_demo.py                    # starts the backend itself if it is not running
     python run_demo.py --video my.mp4     # use your own recording
     python run_demo.py --no-window        # headless
 
 Then open the React dashboard (npm run dev in frontend/) to watch the live result.
-If videos/demo.mp4 does not exist it is generated from videos/bus.jpg (pipeline demo only).
+The bundled street image is only an input smoke demo, not representative metro footage.
 """
 
 import argparse
@@ -54,11 +54,8 @@ def main() -> int:
             backend.terminate()
             return 1
 
-    model = os.path.join(ROOT, "models", "yolov8n.pt")
-    cmd = [sys.executable, os.path.join(ROOT, "run_vision.py"), "--source", args.video, "--loop", "--realtime",
+    cmd = [sys.executable, os.path.join(ROOT, "run_vision.py"), "--source", args.video, "--loop",
            "--backend-url", args.backend_url, "--coach-id", "C1"]
-    if os.path.exists(model):
-        cmd += ["--model", model]
     if not args.no_window:
         cmd.append("--show")
     print("Dashboard: run `npm run dev` in frontend/ and open http://localhost:5173")

@@ -23,9 +23,15 @@ def clock():
 @pytest.fixture
 def client(tmp_path, clock, monkeypatch):
     monkeypatch.setattr(config, "DATA_SOURCE", "auto")
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("ADMIN_EMAIL", "admin@test.local")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin-test-password")
+    monkeypatch.setenv("EDGE_API_TOKEN", "edge-test-token")
     svc = VisionStateService(seat_config_path=str(tmp_path / "seats.json"),
                              eval_log_path=str(tmp_path / "eval.json"), clock=clock)
-    return create_app(svc).test_client()
+    client = create_app(svc).test_client()
+    client.post("/api/auth/login", json={"email": "admin@test.local", "password": "admin-test-password"})
+    return client
 
 
 def telemetry(people=18, seated=12, standing=5, unknown=1, coach="C1", **extra):
@@ -39,18 +45,55 @@ def telemetry(people=18, seated=12, standing=5, unknown=1, coach="C1", **extra):
 
 def test_health_reports_data_source(client):
     r = client.get("/api/health").json
-    assert r["status"] == "ok" and r["data_source"] == "auto" and r["vision_live"] is False
+    assert r["status"] == "ok" and r["data_source"]["mode"] == "auto" and r["vision_live"] is False
 
 
-def test_simulation_endpoints_still_work(client):
+def test_simulation_endpoints_still_work(client, monkeypatch):
+    monkeypatch.setattr(config, "DATA_SOURCE", "simulation")
     r = client.get("/api/simulation/state").json
     assert len(r["coaches"]) == 4 and all(c["source"] == "simulation" for c in r["coaches"])
     assert client.post("/api/simulation/next").json["station"]["index"] == 1
     assert client.post("/api/simulation/reset").json["station"]["index"] == 0
 
 
+def test_station_selection_and_final_station_behavior(client):
+    assert client.get("/api/simulation/state").json["station"]["stations"] == [
+        "Ghatkopar", "Jagruti Nagar", "Asalpha", "Saki Naka", "Marol Naka", "Airport Road",
+        "Chakala (JB Nagar)", "Western Express Highway (WEH)", "Andheri", "Azad Nagar", "D.N. Nagar", "Versova"]
+    selected = client.post("/api/simulation/station", json={"station": "Andheri"})
+    assert selected.status_code == 200 and selected.json["station"]["current"] == "Andheri"
+    assert client.post("/api/simulation/station", json={"station": "Not on this route"}).status_code == 400
+    client.post("/api/simulation/reset")
+    for _ in range(11):
+        response = client.post("/api/simulation/next")
+    assert response.json["station"]["current"] == "Versova"
+    final = client.post("/api/simulation/next").json
+    assert final["station"]["index"] == 11 and final["station"]["at_final_station"] is True
+    assert "endpoint" in final["message"].lower()
+
+
+def test_concurrent_admin_advances_are_atomic(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("ADMIN_EMAIL", "admin@test.local")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin-test-password")
+    app = create_app(VisionStateService(eval_log_path=str(tmp_path / "eval-atomic.json")))
+    clients = [app.test_client() for _ in range(8)]
+    for c in clients:
+        c.post("/api/auth/login", json={"email": "admin@test.local", "password": "admin-test-password"})
+    barrier = Barrier(len(clients))
+    def advance(c):
+        barrier.wait()
+        return c.post("/api/simulation/next").status_code
+    with ThreadPoolExecutor(max_workers=len(clients)) as pool:
+        assert list(pool.map(advance, clients)) == [200] * len(clients)
+    state = clients[0].get("/api/simulation/state").json["station"]
+    assert state["index"] == 8 and state["current"] == "Andheri"
+
+
 def test_telemetry_roundtrip(client):
-    r = client.post("/api/vision/telemetry", json=telemetry())
+    r = client.post("/api/vision/telemetry", json=telemetry(), headers={"X-Edge-Token": "edge-test-token"})
     assert r.status_code == 200
     body = r.json
     assert body["occupancy_percentage"] == 45.0 and body["density_status"] == "MODERATE" and body["live"] is True
@@ -96,17 +139,32 @@ def test_unknown_coach_404(client):
 def test_auto_mode_replaces_only_live_coach(client, clock):
     client.post("/api/vision/telemetry", json=telemetry())
     coaches = client.get("/api/simulation/state").json["coaches"]
-    c1, c2 = coaches[0], coaches[1]
-    assert c1["source"] == "vision" and c1["current_load"] == 18 and c1["capacity"] == 40
-    assert c1["vision"]["seated_people"] == 12 and c2["source"] == "simulation"
-    clock.t += config.VISION_STALE_SECONDS + 1  # edge node went silent -> falls back to simulation
-    assert client.get("/api/simulation/state").json["coaches"][0]["source"] == "simulation"
+    assert len(coaches) == 1
+    c1 = coaches[0]
+    assert c1["source"] == "vision" and c1["current_load"] == 18
+    assert c1["vision"]["seated_people"] == 12
+    clock.t += config.VISION_STALE_SECONDS + 1
+    stale = client.get("/api/simulation/state").json["coaches"]
+    assert len(stale) == 1 and stale[0]["source"] == "vision" and stale[0]["vision"]["live"] is False
+
+
+def test_vision_forecast_uses_recent_samples_without_invented_confidence(client, clock):
+    for people in (10, 12, 14):
+        clock.t += 5
+        r = client.post("/api/vision/telemetry", json=telemetry(people=people, seated=0,
+                            standing=people, unknown=0, occupied_seats=0))
+        assert r.status_code == 200
+    forecast = client.get("/api/vision/state").json["forecasts"]["C1"]
+    assert forecast["available"] is True
+    assert forecast["history"][-1]["passengers"] == 14
+    assert forecast["predicted_people"] == 38
+    assert forecast["confidence"] is None
 
 
 def test_vision_mode_only_shows_vision_coaches(client, monkeypatch):
     monkeypatch.setattr(config, "DATA_SOURCE", "vision")
     r = client.get("/api/simulation/state").json
-    assert r["coaches"] == [] and "Waiting" in r["message"]
+    assert r["coaches"] == [] and "waiting" in r["message"].lower()
     client.post("/api/vision/telemetry", json=telemetry())
     r = client.get("/api/simulation/state").json
     assert [c["id"] for c in r["coaches"]] == [1] and r["recommendation"]["coach_id"] == 1
@@ -202,3 +260,18 @@ def test_frame_upload_and_download(client):
     r = client.get("/api/vision/frame?coach_id=C1")
     assert r.status_code == 200 and r.mimetype == "image/jpeg" and r.data == jpeg
     assert client.post("/api/vision/frame?coach_id=C1", data=b"nope").status_code == 400
+
+
+
+
+def test_reverse_direction_and_previous_controls(client):
+    assert client.post("/api/simulation/direction", json={"direction": "VERSOVA_TO_GHATKOPAR"}).status_code == 200
+    state = client.get("/api/simulation/state").json["station"]
+    assert state["current"] == "Ghatkopar" and state["next"] is None
+    client.post("/api/simulation/station", json={"station": "Versova"})
+    moved = client.post("/api/simulation/next").json["station"]
+    assert moved["previous"] == "Versova" and moved["current"] == "D.N. Nagar"
+    back = client.post("/api/simulation/previous").json["station"]
+    assert back["current"] == "Versova"
+    reset = client.post("/api/simulation/reset").json["station"]
+    assert reset["current"] == "Versova"

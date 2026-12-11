@@ -3,6 +3,9 @@
 
 import sys
 import os
+from dotenv import load_dotenv
+
+load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"))
 
 # Ensure backend/ is on the path when run directly
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -15,16 +18,25 @@ from flask_cors import CORS
 import config
 from simulation import StationSimulator
 from routes.simulation_routes import simulation_bp
-from routes.vision_routes import vision_bp
+from routes.vision_routes import vision_bp, groq_bp
 from services.vision_service import VisionStateService
+from services.frame_store import FrameStore
+from services.camera_controller import CameraController
+from auth import auth_bp
 
 
-def create_app(vision_service: VisionStateService = None) -> Flask:
+def create_app(vision_service: VisionStateService = None, frame_store: FrameStore = None) -> Flask:
     app = Flask(__name__)
+    if os.getenv("APP_ENV") == "production" and not os.environ.get("SECRET_KEY"):
+        raise RuntimeError("SECRET_KEY must be set in production")
+    app.secret_key = os.environ.get("SECRET_KEY") or ("test-only-smartmetro-secret" if os.getenv("APP_ENV") == "test" else "development-only-change-me")
+    app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+                      SESSION_COOKIE_SECURE=os.getenv("APP_ENV") == "production", MAX_CONTENT_LENGTH=config.MAX_REQUEST_BYTES)
 
     # Allow all origins in development so Vite (localhost:5173) can reach us.
     # Restrict to specific origins in production.
-    CORS(app, resources={r"/api/*": {"origins": "*"}})
+    origins = [v.strip() for v in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if v.strip()]
+    CORS(app, resources={r"/api/*": {"origins": origins}}, supports_credentials=True)
 
     # One shared simulator instance for the lifetime of the process.
     # FUTURE: Replace with a session store if multi-user support is needed.
@@ -32,6 +44,8 @@ def create_app(vision_service: VisionStateService = None) -> Flask:
 
     # Live telemetry from the Raspberry Pi / vision process (in-memory state).
     vision = vision_service or VisionStateService()
+    frame_store = frame_store or FrameStore()
+    camera_controller = CameraController()
 
     # Attach the data sources to the request context before every request.
     # Routes read them from flask.g — no global variable, cleanly testable.
@@ -39,9 +53,13 @@ def create_app(vision_service: VisionStateService = None) -> Flask:
     def attach_sources():
         g.simulator = simulator
         g.vision = vision
+        g.frame_store = frame_store
+        g.camera_controller = camera_controller
 
     app.register_blueprint(simulation_bp)
     app.register_blueprint(vision_bp)
+    app.register_blueprint(groq_bp)
+    app.register_blueprint(auth_bp)
 
     # ------------------------------------------------------------------
     # Health check — confirms the server is alive
@@ -51,8 +69,11 @@ def create_app(vision_service: VisionStateService = None) -> Flask:
         return jsonify({
             "status": "ok",
             "system": "SmartMetro",
-            "data_source": config.DATA_SOURCE,
+            "data_source": {"mode": "groq" if config.DATA_SOURCE == "vision" else config.DATA_SOURCE,
+                            "status": "configured" if config.GROQ_API_KEY else "key_missing"},
             "vision_live": vision.state()["any_live"],
+            "vision_provider": "groq",
+            "line": simulator.line["name"],
         })
 
     # ------------------------------------------------------------------
@@ -71,6 +92,7 @@ def create_app(vision_service: VisionStateService = None) -> Flask:
 
 if __name__ == "__main__":
     app = create_app()
-    print(f"SmartMetro backend running on http://localhost:5000 (DATA_SOURCE={config.DATA_SOURCE})")
+    port = int(os.environ.get("PORT", 5000))
+    print(f"SmartMetro backend running on http://localhost:{port} (DATA_SOURCE={config.DATA_SOURCE})")
     # use_reloader=False: the reloader would restart the in-memory vision state on file changes
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=True, use_reloader=False)
+    app.run(host="0.0.0.0", port=port, debug=os.getenv("APP_ENV", "development") == "development", use_reloader=False)

@@ -67,6 +67,7 @@ class VisionStateService:
         self._frames: Dict[str, Tuple[bytes, float]] = {}
         self._alerts: deque = deque(maxlen=config.MAX_ALERTS)
         self._alert_seq = 0
+        self._analysis = {"status": "waiting", "timestamp": None, "message": None}
         self._alert_state: Dict[str, dict] = {}  # coach -> {"level": str|None, "last": {level: ts}}
         self._samples = SampleLog(eval_log_path)
 
@@ -84,7 +85,10 @@ class VisionStateService:
         values = {}
         for f in _INT_FIELDS:
             v = payload.get(f)
-            if not _is_int(v) or v < 0:
+            nullable = f in ("occupied_seats", "empty_seats", "uncertain_seats")
+            if nullable and v is None:
+                values[f] = None
+            elif not _is_int(v) or v < 0:
                 errors.append(f"{f} must be a non-negative integer")
             else:
                 values[f] = v
@@ -92,8 +96,11 @@ class VisionStateService:
         if not errors:
             if values["total_people"] != values["seated_people"] + values["standing_people"] + values["unknown_people"]:
                 errors.append("total_people must equal seated + standing + unknown")
-            if values["occupied_seats"] != values["seated_people"]:
-                errors.append("occupied_seats must equal seated_people (one person per seat)")
+            seat_values = [values[k] for k in ("occupied_seats", "empty_seats", "uncertain_seats")]
+            if any(v is None for v in seat_values) and not all(v is None for v in seat_values):
+                errors.append("seat counts must all be available or all be null")
+            if payload.get("source") != "groq_vision" and values["occupied_seats"] is not None and values["occupied_seats"] != values["seated_people"]:
+                errors.append("occupied_seats must equal seated_people for seat-mapped telemetry")
 
         seats = payload.get("seats")
         clean_seats = None
@@ -114,7 +121,9 @@ class VisionStateService:
                     clean_seats[str(sid)] = {"status": status, "track_id": tid}
                 if not errors:
                     counted = {s: sum(1 for v in clean_seats.values() if v["status"] == s) for s in SEAT_STATUSES}
-                    if clean_seats and (counted["OCCUPIED"], counted["EMPTY"], counted["UNCERTAIN"]) != (
+                    if clean_seats and any(v is None for v in (values["occupied_seats"], values["empty_seats"], values["uncertain_seats"])):
+                        errors.append("per-seat states cannot be supplied when seat totals are unavailable")
+                    elif clean_seats and (counted["OCCUPIED"], counted["EMPTY"], counted["UNCERTAIN"]) != (
                             values["occupied_seats"], values["empty_seats"], values["uncertain_seats"]):
                         errors.append("seat counts do not match the per-seat states")
 
@@ -154,6 +163,9 @@ class VisionStateService:
             "frame": clean["frame"],
             "fps": clean["fps"],
             "seats": clean["seats"] or {},
+            "seat_data_available": v["occupied_seats"] is not None,
+            "source": "groq_vision" if payload.get("source") == "groq_vision" else "edge_telemetry",
+            "visibility_notes": str(payload.get("visibility_notes", ""))[:500],
             **stats,
         }
         reported = payload.get("density_status")
@@ -198,13 +210,72 @@ class VisionStateService:
     def state(self) -> dict:
         with self._lock:
             coaches = {cid: self._public(st) for cid, st in sorted(self._coaches.items())}
+            forecasts = {cid: self._forecast(cid) for cid in self._coaches}
             return {
                 "data_source": config.DATA_SOURCE,
                 "any_live": any(c["live"] for c in coaches.values()),
                 "max_passengers": config.MAX_PASSENGERS_PER_COACH,
                 "coaches": coaches,
                 "alerts": list(self._alerts)[-20:][::-1],
+                "analysis": dict(self._analysis),
+                "model": config.GROQ_VISION_MODEL,
+                "forecasts": forecasts,
             }
+
+    def passenger_state(self) -> dict:
+        """Passenger-safe summary without images, seat maps, logs, forecasts, or diagnostics."""
+        with self._lock:
+            coaches = {}
+            for cid, state in sorted(self._coaches.items()):
+                live = self._is_live(state)
+                coaches[cid] = {
+                    "coach_id": cid,
+                    "total_people": state["total_people"],
+                    "occupancy_percentage": state["occupancy_percentage"],
+                    "density_status": state["density_status"],
+                    "timestamp": state["timestamp"],
+                    "live": live,
+                }
+            return {"data_source": config.DATA_SOURCE,
+                    "any_live": any(coach["live"] for coach in coaches.values()),
+                    "coaches": coaches,
+                    "alerts": list(self._alerts)[-20:][::-1]}
+
+    def _forecast(self, cid: str) -> dict:
+        history = list(self._history.get(cid, ()))
+        points = [{"timestamp": datetime.fromtimestamp(ts).isoformat(timespec="seconds"), "passengers": count}
+                  for ts, count in history]
+        if len(history) < 3:
+            return {"available": False, "message": "At least three recent samples are required",
+                    "horizon_seconds": config.FORECAST_HORIZON_SECONDS, "history": points,
+                    "predicted_people": None, "predicted_density": None, "confidence": None}
+        if self._clock() - history[-1][0] > self.stale_seconds:
+            return {"available": False, "message": "Latest telemetry is stale",
+                    "horizon_seconds": config.FORECAST_HORIZON_SECONDS, "history": points,
+                    "predicted_people": None, "predicted_density": None, "confidence": None}
+        origin = history[0][0]
+        xs = [ts - origin for ts, _ in history]
+        ys = [count for _, count in history]
+        mean_x, mean_y = sum(xs) / len(xs), sum(ys) / len(ys)
+        variance = sum((x - mean_x) ** 2 for x in xs)
+        if variance <= 0:
+            return {"available": False, "message": "Not enough time variation for a forecast",
+                    "horizon_seconds": config.FORECAST_HORIZON_SECONDS, "history": points,
+                    "predicted_people": None, "predicted_density": None, "confidence": None}
+        slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys)) / variance
+        predicted = max(0, min(config.MAX_PASSENGERS_PER_COACH,
+                               round(ys[-1] + slope * config.FORECAST_HORIZON_SECONDS)))
+        pct = round(predicted / config.MAX_PASSENGERS_PER_COACH * 100, 1)
+        return {"available": True, "message": "Linear trend estimate; confidence not established",
+                "horizon_seconds": config.FORECAST_HORIZON_SECONDS, "history": points,
+                "predicted_people": predicted, "predicted_density": density_status(pct,
+                    (config.THRESHOLD_MODERATE, config.THRESHOLD_HIGH, config.THRESHOLD_CRITICAL)),
+                "confidence": None}
+
+    def set_analysis_status(self, status: str, message: Optional[str] = None) -> None:
+        with self._lock:
+            self._analysis = {"status": status, "timestamp": datetime.now().isoformat(timespec="seconds"),
+                              "message": message}
 
     def coach_rows(self, only_live: bool) -> List[dict]:
         """Coach dicts shaped like metro.Coach.to_dict() plus a 'vision' block (for metro_service)."""
@@ -236,6 +307,9 @@ class VisionStateService:
                         "uncertain_seats": st["uncertain_seats"],
                         "seat_occupancy_percentage": st["seat_occupancy_percentage"],
                         "seats": st["seats"],
+                        "seat_data_available": st["seat_data_available"],
+                        "visibility_notes": st["visibility_notes"],
+                        "source": st["source"],
                     },
                 })
         return rows

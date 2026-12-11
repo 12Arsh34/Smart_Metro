@@ -8,7 +8,7 @@ export default function LoadMovement({ coaches, station }) {
   return (
     <div className="card p-5">
       <div className="section-label mb-0.5">Station Load Movement</div>
-      <div className="section-title mb-1">Change in Simulated Coach Load Since Previous Station</div>
+      <div className="section-title mb-1">Estimated Passenger Change Since Previous Analysis</div>
       <div className="text-[10px] text-slate-400 mb-4 font-medium">
         {station.previous ? `${station.previous} → ${station.current}` : `Initial station — no movement recorded`}
       </div>
@@ -52,7 +52,7 @@ export default function LoadMovement({ coaches, station }) {
                 <span className="text-sm font-bold">
                   {isPos ? '+' : ''}{mv}
                 </span>
-                <span className="text-[9px] text-slate-400">units</span>
+                <span className="text-[9px] text-slate-400">people</span>
               </div>
             </div>
           );
@@ -78,7 +78,7 @@ export default function LoadMovement({ coaches, station }) {
       </div>
 
       <div className="mt-2 text-[9px] text-slate-400 text-center font-medium">
-        Simulated coaches show load units, not passenger counts; coaches marked LIVE CV show detected people
+        Movement is calculated only from received passenger-count telemetry; unavailable history is not estimated.
       </div>
     </div>
   );

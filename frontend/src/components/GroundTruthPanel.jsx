@@ -35,7 +35,7 @@ function Row({ label, value, children }) {
  * Evaluator-entered ground truth vs what the system detected. Nothing here is derived from
  * the detector: with no samples every metric shows "Ground truth not available".
  */
-export default function GroundTruthPanel({ coachId, seats, evaluation, onChanged }) {
+export default function GroundTruthPanel({ coachId, seats, evaluation, onChanged, readOnly = false }) {
   const [actual, setActual] = useState('');
   const [actualSeated, setActualSeated] = useState('');
   const [actualStanding, setActualStanding] = useState('');
@@ -86,7 +86,7 @@ export default function GroundTruthPanel({ coachId, seats, evaluation, onChanged
       <div className="section-label mb-0.5">Ground Truth & Accuracy</div>
       <div className="section-title mb-4">Actual vs System-Detected Density</div>
 
-      <form onSubmit={handleSubmit} className="space-y-3 mb-4">
+      {!readOnly && <form onSubmit={handleSubmit} className="space-y-3 mb-4">
         <div className="grid grid-cols-3 gap-2">
           <label className="text-[10px] font-bold text-slate-500 col-span-3 sm:col-span-1">
             Actual people (counted by you)
@@ -137,7 +137,7 @@ export default function GroundTruthPanel({ coachId, seats, evaluation, onChanged
           </button>
           <button type="button" onClick={handleClear} className="btn-secondary text-xs">Clear samples</button>
         </div>
-      </form>
+      </form>}
 
       {!metrics?.available ? (
         <div className="text-sm font-semibold text-slate-400 bg-slate-50 border border-dashed border-slate-300 rounded-lg px-4 py-3">

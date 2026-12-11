@@ -3,10 +3,8 @@
 # Both GET /state and POST /next call build_state_response().
 # No calculation logic lives in the routes.
 #
-# DATA_SOURCE (config.py / env):
-#   simulation -> CSV coaches only (original behaviour)
-#   vision     -> only coaches reported by the camera edge node
-#   auto       -> CSV coaches, with every coach that has LIVE vision telemetry replaced by it
+# CSV values are development/test fixtures only. Production mode displays validated Groq
+# estimates or an explicit unavailable/stale state; it never falls back to fixture counts.
 
 import config
 from metro import VisionCoach, build_coaches_from_row
@@ -18,48 +16,54 @@ def build_state_response(simulator, vision_service=None) -> dict:
     Assembles the complete current state into a JSON-ready dict.
     Called after any state change (advance, reset) and on plain state reads.
     """
-    current_row = simulator.get_current_row()
-    previous_row = simulator.get_previous_row()
-
-    station_name = str(current_row["Station"])
-    sim_coaches = build_coaches_from_row(current_row, previous_row)
-
-    # Station context
-    prev_name = str(previous_row["Station"]) if previous_row else None
-    next_idx = simulator.current_index + 1
-    next_name = simulator.get_station_name(next_idx)
-
     station_info = {
-        "current": station_name,
-        "previous": prev_name,
-        "next": next_name,
+        "current": simulator.stations[simulator.current_index],
+        "previous": simulator.previous_station_name,
+        "next": simulator.next_station_name,
         "index": simulator.current_index,
         "total": simulator.total_stations,
+        "coach_count": config.NUM_COACHES,
         "at_final_station": simulator.at_final_station,
+        "available_stations": list(simulator.stations),
+        "direction": simulator.direction,
+        "direction_label": simulator.direction.replace("_", " ").title(),
+        "available_directions": list(simulator.line["directions"]),
+        "stations": list(simulator.stations),
     }
 
     mode = config.DATA_SOURCE
-    vision_live = False
-    coaches = sim_coaches
-    if vision_service is not None and mode != "simulation":
-        rows = vision_service.coach_rows(only_live=(mode == "auto"))
-        vision_live = any(r["vision"]["live"] for r in rows)
-        vision_by_id = {r["id"]: VisionCoach(r) for r in rows}
-        if mode == "vision":
-            coaches = list(vision_by_id.values())
-        else:
-            coaches = [vision_by_id.get(c.id, c) for c in sim_coaches]
+    if mode == "simulation":
+        row, previous = simulator.get_current_row(), simulator.get_previous_row()
+        coaches = build_coaches_from_row(row, previous)
+        status = "development_fixture"
+        data_mode = "simulation"
+        vision_live = False
+    else:
+        rows = vision_service.coach_rows(only_live=False) if vision_service is not None else []
+        coaches = [VisionCoach(row) for row in rows]
+        live_coaches = [coach for coach in coaches if coach.vision.get("live")]
+        vision_live = bool(live_coaches)
+        status = "live" if vision_live else ("stale" if coaches else "waiting_for_telemetry")
+        data_mode = "groq" if mode in ("groq", "vision") else mode
 
-    coaches_data = [c.to_dict() for c in coaches]
-    recommendation = recommend_coach(coaches)
+    coaches_data = [coach.to_dict() for coach in coaches]
+    recommendation = recommend_coach(live_coaches if mode != "simulation" else coaches)
 
     state = {
+        "line": {
+            "id": simulator.line["id"],
+            "name": simulator.line["name"],
+            "color": simulator.line["color"],
+            "display_name": simulator.line["display_name"],
+            "direction": simulator.direction,
+        },
         "station": station_info,
         "coaches": coaches_data,
+        "coach_ids": list(range(1, config.NUM_COACHES + 1)),
         "recommendation": recommendation,
-        "data_source": mode,
+        "data_source": {"mode": data_mode, "status": status},
         "vision_live": vision_live,
     }
-    if mode == "vision" and not coaches:
-        state["message"] = "Waiting for vision telemetry from the edge node."
+    if not coaches and mode != "simulation":
+        state["message"] = "NO LIVE FEED — waiting for the first validated Groq Vision analysis."
     return state

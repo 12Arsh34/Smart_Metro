@@ -1,116 +1,41 @@
-import { Train } from 'lucide-react';
+import { ArrowLeftRight, MapPin } from 'lucide-react';
 
-function buildRouteStations(station) {
-  return Array.from({ length: station.total }, (_, i) => {
-    let name = `Station ${i + 1}`;
-
-    if (i === station.index - 1 && station.previous) name = station.previous;
-    if (i === station.index) name = station.current;
-    if (i === station.index + 1 && station.next) name = station.next;
-
-    return { name };
-  });
-}
-
-export default function MetroRoute({ station }) {
-  const { index } = station;
-  const routeStations = buildRouteStations(station);
-
+export default function MetroRoute({ station, line }) {
+  const stations = station?.stations || [];
+  const reverse = station?.direction === 'VERSOVA_TO_GHATKOPAR';
   return (
-    <div className="card p-5">
-      <div className="flex items-center justify-between mb-4">
+    <section className="rounded-2xl overflow-hidden bg-[#071a35] text-white shadow-lg" aria-label="Line 1 station progression">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-white/10">
         <div>
-          <div className="section-label mb-0.5">Live Metro Route</div>
-          <div className="section-title">Train Progression Across Simulated Stations</div>
+          <div className="text-[10px] uppercase tracking-[.22em] text-blue-200 font-bold">Line 1 station progression</div>
+          <h2 className="text-lg font-bold">{line?.display_name || 'Mumbai Metro · Line 1 · Blue Line'}</h2>
         </div>
-        <div className="flex items-center gap-3 text-[10px] font-semibold text-slate-400">
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-blue-600 inline-block"></span>Completed</span>
-          <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full border-2 border-blue-600 inline-block"></span>Current</span>
-          <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full border-2 border-slate-300 inline-block"></span>Upcoming</span>
+        <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-2 text-xs font-semibold text-blue-100">
+          <ArrowLeftRight className="w-4 h-4" />{station?.direction_label || (reverse ? 'Versova to Ghatkopar' : 'Ghatkopar to Versova')}
         </div>
       </div>
-
-      <div className="overflow-x-auto no-scrollbar">
-        <div className="min-w-max px-2 pb-2">
-          <div className="relative flex items-center justify-between gap-0">
-            {routeStations.map((s, i) => {
-              const isCompleted = i < index;
-              const isCurrent = i === index;
-
-              return (
-                <div key={i} className="flex items-center">
-                  <div className="flex flex-col items-center relative">
-                    {isCurrent && (
-                      <div className="absolute -top-5 left-1/2 -translate-x-1/2 bg-blue-700 text-white text-[8px] font-bold tracking-widest px-1.5 py-0.5 rounded-full uppercase whitespace-nowrap">
-                        CURRENT
-                      </div>
-                    )}
-
-                    <div className="relative flex items-center justify-center">
-                      {isCurrent && (
-                        <span className="absolute w-6 h-6 rounded-full bg-blue-400 opacity-40 station-pulse"></span>
-                      )}
-                      <div className={`relative z-10 rounded-full border-2 flex items-center justify-center transition-all duration-300 ${
-                        isCompleted
-                          ? 'w-4 h-4 bg-blue-700 border-blue-700'
-                          : isCurrent
-                          ? 'w-5 h-5 bg-blue-700 border-blue-700 ring-4 ring-blue-100'
-                          : 'w-4 h-4 bg-white border-slate-300'
-                      }`}>
-                        {isCompleted && <div className="w-1.5 h-1.5 rounded-full bg-white"></div>}
-                        {isCurrent && <div className="w-2 h-2 rounded-full bg-white"></div>}
-                      </div>
-                    </div>
-
-                    {isCurrent ? (
-                      <div className="mt-1">
-                        <Train className="w-3.5 h-3.5 text-blue-700" strokeWidth={2.5} />
-                      </div>
-                    ) : (
-                      <div className="mt-1 h-3.5"></div>
-                    )}
-
-                    <div className={`mt-1 text-[10px] font-semibold text-center whitespace-nowrap ${
-                      isCurrent ? 'text-blue-700' : isCompleted ? 'text-slate-500' : 'text-slate-300'
-                    }`}>
-                      {s.name}
-                    </div>
-                    <div className={`text-[9px] font-medium ${isCurrent ? 'text-blue-500' : 'text-slate-300'}`}>
-                      {i + 1}
-                    </div>
-                  </div>
-
-                  {i < routeStations.length - 1 && (
-                    <div className={`h-0.5 flex-1 mx-1 w-14 rounded-full transition-colors duration-300 ${
-                      i < index ? 'bg-blue-700' : 'bg-slate-200'
-                    }`}></div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
+      <div className="overflow-x-auto no-scrollbar px-5 py-8">
+        <ol className="flex min-w-[1050px] items-start">
+          {stations.map((name, i) => {
+            const active = i === station.index;
+            const completed = reverse ? i > station.index : i < station.index;
+            const segmentCompleted = reverse ? i >= station.index : i < station.index;
+            return <li key={name} className="relative flex-1 text-center">
+              {i < stations.length - 1 && <span className={`absolute left-1/2 top-[13px] h-[3px] w-full ${segmentCompleted ? 'bg-blue-500' : 'bg-slate-600'}`} />}
+              <span className={`relative z-10 mx-auto flex h-7 w-7 items-center justify-center rounded-full border-2 text-[9px] font-black transition-all ${active ? 'h-9 w-9 -mt-1 bg-sky-400 border-white text-[#071a35] shadow-[0_0_18px_rgba(56,189,248,.8)]' : completed ? 'bg-blue-600 border-blue-300 text-white' : 'bg-[#071a35] border-slate-500 text-slate-400'}`}>
+                {active ? <MapPin className="w-4 h-4" /> : String(i + 1).padStart(2, '0')}
+              </span>
+              <span className={`mx-auto mt-3 block max-w-24 px-1 text-[10px] leading-tight ${active ? 'font-bold text-white' : completed ? 'text-blue-200' : 'text-slate-400'}`}>{name}</span>
+              {active && <span className="mt-1 block text-[8px] uppercase tracking-widest text-sky-300">Current</span>}
+            </li>;
+          })}
+        </ol>
       </div>
-
-      <div className="flex flex-wrap items-center gap-6 mt-3 pt-3 border-t border-slate-100">
-        <div className="flex items-center gap-2">
-          <span className="text-[9px] font-bold tracking-widest uppercase text-slate-400">Previous</span>
-          <span className="text-xs font-semibold text-slate-500">{station.previous || '-'}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-[9px] font-bold tracking-widest uppercase text-blue-500">Current</span>
-          <span className="text-xs font-bold text-blue-700">{station.current}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-[9px] font-bold tracking-widest uppercase text-slate-400">Next</span>
-          <span className="text-xs font-semibold text-slate-500">{station.next || '-'}</span>
-        </div>
-        {station.at_final_station && (
-          <span className="px-2 py-0.5 bg-slate-100 text-slate-600 text-[10px] font-bold rounded-full border border-slate-200">
-            SIMULATION COMPLETE
-          </span>
-        )}
+      <div className="grid grid-cols-3 border-t border-white/10 bg-white/[.03] text-xs">
+        <div className="p-4"><div className="text-[9px] uppercase tracking-widest text-slate-400">Previous</div><div className="mt-1 font-semibold">{station.previous || '—'}</div></div>
+        <div className="border-x border-white/10 p-4"><div className="text-[9px] uppercase tracking-widest text-sky-300">Current · {station.index + 1} of {station.total}</div><div className="mt-1 font-bold">{station.current}</div></div>
+        <div className="p-4"><div className="text-[9px] uppercase tracking-widest text-slate-400">Next</div><div className="mt-1 font-semibold">{station.next || 'Route endpoint'}</div></div>
       </div>
-    </div>
+    </section>
   );
 }

@@ -1,3 +1,3 @@
-# vision/ — edge computer-vision package (camera -> YOLO -> seats -> telemetry).
-# Importing this package must stay light: heavy imports (cv2, ultralytics) happen
+# vision/ — camera helpers and shared validation/ground-truth utilities.
+# Importing this package must stay light: OpenCV imports happen
 # inside the modules that need them so backend code can reuse density/ground_truth.

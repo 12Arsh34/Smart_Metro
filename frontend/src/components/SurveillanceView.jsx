@@ -1,43 +1,27 @@
 import { useEffect, useState } from 'react';
 import { Camera, CameraOff } from 'lucide-react';
 import { visionFrameUrl } from '../services/api';
+import { metroAssets } from '../assets/metro';
 
-/**
- * Shows the latest ANNOTATED snapshot posted by the edge node (bounding boxes, track IDs,
- * seat polygons, SEATED/STANDING labels, density). Raw video is never streamed through Flask.
- */
-export default function SurveillanceView({ coachId, live, refreshMs = 1000 }) {
+export default function SurveillanceView({ coachId = 'C1', live = false, hasFrame = false, timestamp = null }) {
   const [tick, setTick] = useState(() => Date.now());
   const [failed, setFailed] = useState(false);
-
   useEffect(() => {
-    if (!live) return undefined;
-    const id = setInterval(() => setTick(Date.now()), refreshMs);
-    return () => clearInterval(id);
-  }, [live, refreshMs]);
-
-  return (
-    <div className="relative bg-slate-900 rounded-xl overflow-hidden border border-slate-700 min-h-[220px] flex items-center justify-center">
-      {!failed && (
-        <img
-          src={visionFrameUrl(coachId, tick)}
-          alt={`Annotated camera view of coach ${coachId}`}
-          className="w-full h-auto max-h-[460px] object-contain"
-          onError={() => setFailed(true)}
-          onLoad={() => setFailed(false)}
-        />
-      )}
-      {failed && (
-        <div className="text-center text-slate-400 p-6">
-          <CameraOff className="w-8 h-8 mx-auto mb-2" />
-          <div className="text-xs font-semibold">No annotated frame received yet</div>
-          <div className="text-[10px] mt-1">The edge node uploads one annotated snapshot per second.</div>
-        </div>
-      )}
-      <div className="absolute top-2 left-2 flex items-center gap-1.5 bg-black/60 text-white text-[9px] font-bold tracking-widest px-2 py-1 rounded-full">
-        <Camera className="w-3 h-3" />
-        {live ? 'LIVE · ANNOTATED' : 'LAST FRAME · STALE'}
-      </div>
+    if (!live || !hasFrame) return undefined;
+    const timer = setInterval(() => setTick(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, [live, hasFrame]);
+  const showFrame = hasFrame && !failed;
+  return <div className="relative min-h-[230px] overflow-hidden rounded-2xl border border-slate-700 bg-[#071a35]">
+    <img src={showFrame ? visionFrameUrl(coachId, tick) : metroAssets.coachInteriorReference} alt={showFrame ? `Last analyzed coach ${coachId} snapshot` : 'Reference image of a metro coach interior; not a live camera feed'} className="h-[280px] w-full object-cover" onError={() => setFailed(true)} onLoad={() => { if (hasFrame) setFailed(false); }} />
+    <div className="absolute inset-0 bg-gradient-to-t from-[#071a35]/90 via-transparent to-black/25" />
+    <div className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1.5 text-[9px] font-bold tracking-wider text-white">
+      {showFrame ? <Camera className="h-3 w-3" /> : <CameraOff className="h-3 w-3" />}
+      {showFrame ? live ? 'LAST ANALYZED FRAME · CURRENT' : 'LAST ANALYZED FRAME · STALE' : 'NO LIVE CAMERA FRAME'}
     </div>
-  );
+    <div className="absolute inset-x-0 bottom-0 p-4 text-white">
+      <div className="text-sm font-bold">{showFrame ? `Coach ${coachId} · latest image analysis` : 'Coach interior reference image'}</div>
+      <div className="mt-1 text-[10px] text-slate-200">{showFrame ? `Analysis timestamp · ${timestamp || 'Unavailable'}` : 'Local project asset · illustrative only · no passenger data shown'}</div>
+    </div>
+  </div>;
 }

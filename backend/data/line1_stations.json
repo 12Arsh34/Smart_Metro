@@ -1,0 +1,22 @@
+{
+  "id": "MUMBAI_METRO_LINE_1",
+  "name": "Mumbai Metro Line 1",
+  "color": "BLUE",
+  "display_name": "Mumbai Metro · Line 1 · Blue Line",
+  "default_direction": "GHATKOPAR_TO_VERSOVA",
+  "directions": ["GHATKOPAR_TO_VERSOVA", "VERSOVA_TO_GHATKOPAR"],
+  "stations": [
+    "Ghatkopar",
+    "Jagruti Nagar",
+    "Asalpha",
+    "Saki Naka",
+    "Marol Naka",
+    "Airport Road",
+    "Chakala (JB Nagar)",
+    "Western Express Highway (WEH)",
+    "Andheri",
+    "Azad Nagar",
+    "D.N. Nagar",
+    "Versova"
+  ]
+}

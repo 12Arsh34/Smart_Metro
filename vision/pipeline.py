@@ -90,10 +90,10 @@ class Pipeline:
         try:
             self.detector = self._detector_factory()
             return True
-        except Exception as exc:  # noqa: BLE001 - missing weights, no network, bad install...
-            log.error("YOLO model could not be loaded (%s). Retrying in %.0fs; no telemetry is sent meanwhile.",
-                      exc, self.s.model_retry_seconds)
-            self._next_model_try = time.time() + self.s.model_retry_seconds
+        except Exception as exc:  # noqa: BLE001 - analyzer initialization can fail
+            log.error("Optional offline analyzer unavailable (%s). Retrying in %.0fs.",
+                      exc, self.s.analyzer_retry_seconds)
+            self._next_model_try = time.time() + self.s.analyzer_retry_seconds
             return False
 
     def fps_info(self) -> dict:

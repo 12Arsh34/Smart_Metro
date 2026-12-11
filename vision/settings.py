@@ -37,13 +37,9 @@ class Settings:
     camera_source: str = field(default_factory=lambda: _env_str("CAMERA_SOURCE", "0"))
     request_timeout: float = field(default_factory=lambda: _env_float("REQUEST_TIMEOUT", 2.0))
 
-    # --- detection ----------------------------------------------------
-    model_path: str = field(default_factory=lambda: _env_str("MODEL_PATH", "yolov8n.pt"))
-    confidence_threshold: float = field(default_factory=lambda: _env_float("CONFIDENCE_THRESHOLD", 0.4))
-    inference_size: int = field(default_factory=lambda: _env_int("INFERENCE_SIZE", 640))
+    # --- optional offline/scripted pipeline --------------------------
     frame_skip: int = field(default_factory=lambda: _env_int("FRAME_SKIP", 2))
-    tracker_config: str = field(default_factory=lambda: _env_str("TRACKER_CONFIG", "bytetrack.yaml"))
-    model_retry_seconds: float = field(default_factory=lambda: _env_float("MODEL_RETRY_SECONDS", 30.0))
+    analyzer_retry_seconds: float = field(default_factory=lambda: _env_float("ANALYZER_RETRY_SECONDS", 30.0))
 
     # --- seat / temporal logic ---------------------------------------
     seat_config_path: str = field(default_factory=lambda: _env_str("SEAT_CONFIG_PATH", DEFAULT_SEAT_CONFIG))

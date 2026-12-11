@@ -51,7 +51,7 @@ export default function CoachCompartment({ coach, isRecommended, stationName }) 
               <span className={`ml-1.5 text-[8px] font-bold tracking-widest px-1.5 py-0.5 rounded-full ${
                 coach.vision?.live ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500'
               }`}>
-                {coach.vision?.live ? 'LIVE CV' : 'CV STALE'}
+                {coach.vision?.live ? 'CURRENT' : 'STALE'}
               </span>
             )}
           </span>

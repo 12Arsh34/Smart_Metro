@@ -61,8 +61,9 @@ def compute_stats(
         "uncertain_seats": uncertain_seats,
         "max_passengers": max_passengers,
         "occupancy_percentage": pct,
-        "seat_occupancy_percentage": seat_occupancy_percentage(
-            occupied_seats, occupied_seats + empty_seats + uncertain_seats
-        ),
+        "seat_occupancy_percentage": (None if occupied_seats is None or empty_seats is None or uncertain_seats is None
+                                      else seat_occupancy_percentage(
+                                          occupied_seats, occupied_seats + empty_seats + uncertain_seats
+                                      )),
         "density_status": density_status(pct, thresholds),
     }

@@ -1,51 +1,21 @@
-import { MapPin, Train, Users, Gauge, Activity, Navigation, GitBranch } from 'lucide-react';
+import { Camera, Image, BrainCircuit, ShieldCheck, Monitor } from 'lucide-react';
 
-const PIPELINE_STEPS = [
-  { icon: MapPin, label: 'Route Simulation', desc: 'Station sequence' },
-  { icon: Train, label: 'Station Arrival', desc: 'Train positioning' },
-  { icon: Users, label: 'Passenger Movement', desc: 'Load change ±Δ' },
-  { icon: Gauge, label: 'Coach Occupancy', desc: 'Load → %' },
-  { icon: Activity, label: 'Density Analysis', desc: 'LOW → CRITICAL' },
-  { icon: Navigation, label: 'Recommendation', desc: 'Best coach pick' },
-  { icon: GitBranch, label: 'Crowd Optimization', desc: 'Distribution output' },
+const STEPS = [
+  { icon: Camera, name: 'Camera / video', detail: 'Configured edge source' },
+  { icon: Image, name: 'OpenCV sampling', detail: 'Compressed snapshots' },
+  { icon: BrainCircuit, name: 'Computer Vision Engine', detail: 'Server-side image analysis' },
+  { icon: ShieldCheck, name: 'Backend validation', detail: 'Counts, density, alerts' },
+  { icon: Monitor, name: 'Shared dashboards', detail: 'Same station and coach state' },
 ];
 
-export default function SystemPipeline() {
-  return (
-    <div className="card p-5">
-      <div className="section-label mb-0.5">System Process Pipeline</div>
-      <div className="section-title mb-1">Software Simulation Architecture</div>
-      <div className="text-[10px] text-slate-400 mb-4 font-medium">
-        Software simulation architecture — hardware sensing and computer vision integration planned for future phases.
-      </div>
-
-      {/* Pipeline steps */}
-      <div className="overflow-x-auto no-scrollbar">
-        <div className="min-w-max flex items-center gap-0">
-          {PIPELINE_STEPS.map((step, i) => {
-            const Icon = step.icon;
-            return (
-              <div key={i} className="flex items-center">
-                <div className="flex flex-col items-center px-4 py-3 group">
-                  <div className="w-10 h-10 bg-blue-50 border-2 border-blue-100 group-hover:border-blue-400 group-hover:bg-blue-100 rounded-xl flex items-center justify-center mb-2 transition-all duration-150">
-                    <Icon className="w-4.5 h-4.5 text-blue-600" size={18} />
-                  </div>
-                  <div className="text-[10px] font-bold text-slate-700 text-center whitespace-nowrap">{step.label}</div>
-                  <div className="text-[9px] text-slate-400 text-center mt-0.5 whitespace-nowrap">{step.desc}</div>
-                </div>
-
-                {/* Arrow */}
-                {i < PIPELINE_STEPS.length - 1 && (
-                  <div className="flex items-center flex-shrink-0">
-                    <div className="w-4 h-0.5 bg-slate-300"></div>
-                    <div className="w-0 h-0 border-t-4 border-b-4 border-l-4 border-transparent border-l-slate-300"></div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
+export default function SystemPipeline({ dataSource }) {
+  const available = dataSource?.status === 'live';
+  return <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="text-[10px] font-bold uppercase tracking-[.18em] text-blue-700">Data integrity</div>
+    <h2 className="mt-1 text-base font-bold text-slate-900">Validated crowd data path</h2>
+    <p className="mt-1 text-xs text-slate-500">{available ? 'Current coach estimates are coming from validated vision telemetry.' : 'No CSV fallback is shown in the production crowd dashboard.'}</p>
+    <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">{STEPS.map(({ icon: Icon, name, detail }, i) => <div key={name} className="relative flex gap-3 rounded-xl bg-slate-50 p-3">
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-700"><Icon className="h-4 w-4" /></span><div><div className="text-xs font-bold text-slate-800">{i + 1}. {name}</div><div className="mt-0.5 text-[10px] text-slate-500">{detail}</div></div>
+    </div>)}</div>
+  </section>;
 }

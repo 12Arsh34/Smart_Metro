@@ -1,7 +1,6 @@
 """video -> detector -> occupancy -> telemetry -> Flask -> API.
 
-Part 1 uses a scripted detector (always runs). Part 2 runs the REAL YOLO model on
-videos/demo.mp4 and is skipped when the weights/video are not present."""
+Scripted pipeline helpers remain covered; production camera analysis uses Groq snapshots."""
 
 import os
 
@@ -12,7 +11,7 @@ import config
 from app import create_app
 from conftest import ROOT, person
 from services.vision_service import VisionStateService
-from vision.camera import FrameSource, VideoFileSource
+from vision.camera import FrameSource
 from vision.pipeline import Pipeline
 from vision.seat_mapper import SeatMapper
 from vision.settings import load_settings
@@ -62,8 +61,14 @@ class ScriptedDetector:
 @pytest.fixture
 def http(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DATA_SOURCE", "auto")
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("ADMIN_EMAIL", "admin@test.local")
+    monkeypatch.setenv("ADMIN_PASSWORD", "admin-test-password")
+    monkeypatch.setenv("EDGE_API_TOKEN", "edge-test-token")
     svc = VisionStateService(seat_config_path=str(tmp_path / "s.json"), eval_log_path=str(tmp_path / "e.json"))
-    return create_app(svc).test_client()
+    http = create_app(svc).test_client()
+    http.post("/api/auth/login", json={"email": "admin@test.local", "password": "admin-test-password"})
+    return http
 
 
 def settings(**kw):
@@ -119,22 +124,3 @@ def test_annotated_video_ground_truth_mode(mapper):
     pipe.run()
     assert [s["frame"] for s in pipe.local_samples] == [5, 6]
     assert pipe.local_samples[0]["absolute_error"] == 0 and pipe.local_samples[1]["absolute_error"] == 1
-
-
-DEMO_VIDEO = os.path.join(ROOT, "videos", "demo.mp4")
-MODEL = os.path.join(ROOT, "models", "yolov8n.pt")
-
-
-@pytest.mark.skipif(not (os.path.exists(DEMO_VIDEO) and os.path.exists(MODEL)), reason="demo video / weights missing")
-def test_real_yolo_on_demo_video(http):
-    from vision.detector import PersonDetector
-    s = settings(model_path=MODEL)
-    mapper = SeatMapper.from_file(os.path.join(ROOT, "backend", "data", "seat_config.json"), "C1")
-    pipe = Pipeline(s, VideoFileSource(DEMO_VIDEO), detector=PersonDetector(s), mapper=mapper,
-                    client=FlaskClient(http))
-    pipe.run(max_frames=25)
-    state = http.get("/api/vision/coach/C1").json
-    assert state["total_people"] >= 2
-    assert state["seated_people"] + state["standing_people"] + state["unknown_people"] == state["total_people"]
-    tracked = [p.detection.track_id for p in pipe.last_result.persons]
-    assert all(t is not None for t in tracked)

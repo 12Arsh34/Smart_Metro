@@ -1,7 +1,7 @@
 # config.py — All tunable constants live here.
 # Change values here; nothing else needs to change.
 
-# Coach capacity in kg (simulation units)
+# Legacy development fixture capacity, never used by Groq production mode.
 COACH_CAPACITY_KG = 100
 
 # Number of coaches per train
@@ -27,10 +27,10 @@ DENSITY_CRITICAL = "CRITICAL"
 # -------------------------------------------------------
 import os as _os
 
-# "simulation" -> CSV only | "vision" -> camera telemetry only | "auto" -> vision when live, else CSV
-DATA_SOURCE = _os.environ.get("DATA_SOURCE", "auto").strip().lower()
-if DATA_SOURCE not in ("simulation", "vision", "auto"):
-    DATA_SOURCE = "auto"
+# "groq" is the production default. CSV fixture values are emitted only in explicit simulation mode.
+DATA_SOURCE = _os.environ.get("DATA_SOURCE", "groq").strip().lower()
+if DATA_SOURCE not in ("simulation", "vision", "groq", "auto"):
+    DATA_SOURCE = "groq"
 
 # Crowd capacity used for vision coaches: occupancy % = people / MAX_PASSENGERS_PER_COACH
 MAX_PASSENGERS_PER_COACH = int(_os.environ.get("MAX_PASSENGERS_PER_COACH", 40))
@@ -46,10 +46,22 @@ MAX_ALERTS = 100
 MOVEMENT_WINDOW_SECONDS = float(_os.environ.get("MOVEMENT_WINDOW_SECONDS", 10))
 
 _BACKEND_DIR = _os.path.dirname(_os.path.abspath(__file__))
+USER_STORE_PATH = _os.environ.get("USER_STORE_PATH", _os.path.join(_BACKEND_DIR, "data", "users.json"))
 SEAT_CONFIG_PATH = _os.environ.get("SEAT_CONFIG_PATH", _os.path.join(_BACKEND_DIR, "data", "seat_config.json"))
 EVAL_LOG_PATH = _os.environ.get("EVAL_LOG_PATH", _os.path.join(_BACKEND_DIR, "data", "evaluation_log.json"))
 MAX_FRAME_BYTES = 2 * 1024 * 1024
+MAX_REQUEST_BYTES = int(_os.environ.get("MAX_REQUEST_BYTES", 100 * 1024 * 1024))
+VISION_STORAGE_DIR = _os.environ.get("VISION_STORAGE_DIR", _os.path.join(_BACKEND_DIR, "storage", "frames"))
+VISION_FRAME_DB = _os.environ.get("VISION_FRAME_DB", _os.path.join(_BACKEND_DIR, "storage", "frames.sqlite3"))
+VISION_FRAME_RETENTION_DAYS = int(_os.environ.get("VISION_FRAME_RETENTION_DAYS", 30))
 
 # If True, POST /next at the final station cycles back to Station 1.
 # If False, it stays at the final station and returns at_final_station=True.
 LOOP_AT_FINAL_STATION = False
+
+STATION_CONFIG_PATH = _os.environ.get("STATION_CONFIG_PATH", _os.path.join(_BACKEND_DIR, "data", "line1_stations.json"))
+GROQ_VISION_MODEL = _os.environ.get("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
+GROQ_API_KEY = _os.environ.get("GROQ_API_KEY", "")
+GROQ_TIMEOUT_SECONDS = float(_os.environ.get("GROQ_TIMEOUT_SECONDS", 30))
+GROQ_ANALYSIS_INTERVAL_SECONDS = float(_os.environ.get("GROQ_ANALYSIS_INTERVAL_SECONDS", 5))
+FORECAST_HORIZON_SECONDS = float(_os.environ.get("FORECAST_HORIZON_SECONDS", 60))
