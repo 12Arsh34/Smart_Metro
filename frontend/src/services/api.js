@@ -11,7 +11,7 @@ const API_BASE_URL = apiUrl.toString().replace(/\/$/, '');
 // for lightweight state endpoints. Writes invalidate the cache immediately.
 const getCache = new Map();
 const inFlightGets = new Map();
-const GET_CACHE_MS = 1500;
+const GET_CACHE_MS = 4000;
 let cacheEpoch = 0;
 
 async function request(path, options = {}) {
@@ -52,11 +52,14 @@ async function performRequest(path, options = {}) {
       const error = new Error(data?.error || data?.message || `Request failed with status ${response.status}`);
       error.status = response.status;
       error.data = data;
+      error.isRateLimited = response.status === 429 || data?.status === 'rate_limited' || /rate limit/i.test(error.message);
+      error.retryAfterSeconds = data?.retry_after_seconds ?? null;
       throw error;
     }
 
     return data;
   } catch (error) {
+    if (error.name === 'AbortError') throw error;
     if (error instanceof TypeError) {
       throw new Error('Unable to reach the SmartMetro backend. Please confirm Flask is running on port 5000.');
     }
@@ -115,10 +118,10 @@ export function clearEvaluation() {
 export function getVisionEngineStatus() { return request('/api/admin/groq/status'); }
 export function testAnalysisService() { return request('/api/admin/groq/test-connection', { method: 'POST' }); }
 export function getStoredDemoImages() { return request('/api/admin/groq/stored-images'); }
-export function analyzeStoredDemoImage(imageId, coachId = '') {
+export function analyzeStoredDemoImage(imageId, coachId = '', force = false) {
   return request(`/api/admin/groq/stored-images/${encodeURIComponent(imageId)}/test`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(coachId ? { coach_id: coachId } : {}),
+    body: JSON.stringify({ ...(coachId ? { coach_id: coachId } : {}), ...(force ? { force: true } : {}) }),
   });
 }
 export function getRecentFrames(filters = {}) {
@@ -139,6 +142,7 @@ export function uploadVideoSource(formData) {
 export function frameImageUrl(frameId) { return `${API_BASE_URL}/api/vision/frames/${encodeURIComponent(frameId)}/image`; }
 export function frameThumbnailUrl(frameId) { return `${API_BASE_URL}/api/vision/frames/${encodeURIComponent(frameId)}/thumbnail`; }
 export function storedDemoImageUrl(imageId) { return `${API_BASE_URL}/api/admin/groq/stored-images/${encodeURIComponent(imageId)}/image`; }
+export function storedDemoAnnotatedUrl(imageId) { return `${API_BASE_URL}/api/admin/groq/stored-images/${encodeURIComponent(imageId)}/annotated`; }
 
 // Latest annotated snapshot (JPEG) for a coach; `tick` busts the browser cache.
 export function visionFrameUrl(coachId, tick) {

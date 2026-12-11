@@ -13,7 +13,21 @@ PROMPT = """Analyze this single metro coach camera snapshot. Return JSON only wi
 
 
 class GroqVisionError(Exception):
-    pass
+    def __init__(self, message: str, retry_after_seconds=None):
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
+
+def _parse_retry_after(response) -> int | None:
+    if response is None or not hasattr(response, "headers"):
+        return None
+    raw = response.headers.get("Retry-After")
+    if raw is None:
+        return None
+    try:
+        return max(1, int(float(str(raw).strip())))
+    except (TypeError, ValueError):
+        return None
 
 
 def _parse_json(text):
@@ -40,6 +54,8 @@ def _parse_json(text):
 
 
 def analyze_jpeg(jpeg: bytes, coach_id: str) -> dict:
+    if hasattr(config, "refresh_groq_settings"):
+        config.refresh_groq_settings()
     if not jpeg or not jpeg.startswith(b"\xff\xd8"):
         raise ValidationError(["image must be a non-empty JPEG"])
     try:
@@ -68,7 +84,10 @@ def analyze_jpeg(jpeg: bytes, coach_id: str) -> dict:
         raise GroqVisionError("Groq request timed out") from exc
     except requests.HTTPError as exc:
         status = exc.response.status_code if exc.response is not None else 502
-        raise GroqVisionError("Groq rate limit exceeded" if status == 429 else f"Groq request failed ({status})") from exc
+        if status == 429:
+            retry_after = _parse_retry_after(exc.response)
+            raise GroqVisionError("Groq rate limit exceeded", retry_after_seconds=retry_after) from exc
+        raise GroqVisionError(f"Groq request failed ({status})") from exc
     except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as exc:
         raise GroqVisionError("Groq service or response unavailable") from exc
     return {"coach_id": coach_id, "timestamp": datetime.now(timezone.utc).isoformat(), **counts}
@@ -76,6 +95,8 @@ def analyze_jpeg(jpeg: bytes, coach_id: str) -> dict:
 
 def test_connection() -> dict:
     """Verify key authentication, model availability, and a real small completion."""
+    if hasattr(config, "refresh_groq_settings"):
+        config.refresh_groq_settings()
     checked_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     if not config.GROQ_API_KEY:
         return {"status": "not_configured", "model": config.GROQ_VISION_MODEL,
@@ -92,6 +113,7 @@ def test_connection() -> dict:
         if models_response.status_code == 429:
             return {"status": "rate_limited", "model": config.GROQ_VISION_MODEL,
                     "checked_at": checked_at, "response_time_ms": round((time.perf_counter()-started)*1000),
+                    "retry_after_seconds": _parse_retry_after(models_response),
                     "error": "Groq rate limit exceeded"}
         models_response.raise_for_status()
         model_ids = {item.get("id") for item in models_response.json().get("data", []) if isinstance(item, dict)}
@@ -106,7 +128,10 @@ def test_connection() -> dict:
         if response.status_code == 401:
             status, error = "authentication_failed", "Groq rejected the configured API key"
         elif response.status_code == 429:
-            status, error = "rate_limited", "Groq rate limit exceeded"
+            return {"status": "rate_limited", "model": config.GROQ_VISION_MODEL, "model_available": True,
+                    "checked_at": checked_at, "response_time_ms": round((time.perf_counter()-started)*1000),
+                    "retry_after_seconds": _parse_retry_after(response),
+                    "error": "Groq rate limit exceeded"}
         elif response.status_code in (400, 404):
             status, error = "model_unavailable", "Configured model cannot complete the test request"
         else:

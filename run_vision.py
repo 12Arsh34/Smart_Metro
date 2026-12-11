@@ -13,7 +13,8 @@ from vision.camera import open_source
 # The Flask app loads the repository-root .env itself. The separately launched edge
 # process must do the same or it cannot see EDGE_API_TOKEN / CAMERA_SOURCE.
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
-load_dotenv(os.path.join(ROOT_DIR, ".env"))
+load_dotenv(os.path.join(ROOT_DIR, "backend", ".env"), override=False)
+load_dotenv(os.path.join(ROOT_DIR, ".env"), override=False)
 
 
 def main(argv=None):

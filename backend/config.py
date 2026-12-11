@@ -26,6 +26,15 @@ DENSITY_CRITICAL = "CRITICAL"
 # Every value can be overridden with an environment variable.
 # -------------------------------------------------------
 import os as _os
+import sys as _sys
+from dotenv import load_dotenv as _load_dotenv
+
+_BACKEND_DIR = _os.path.dirname(_os.path.abspath(__file__))
+_ROOT_DIR = _os.path.dirname(_BACKEND_DIR)
+
+if "pytest" not in _sys.modules and _os.environ.get("APP_ENV") != "test":
+    _load_dotenv(_os.path.join(_BACKEND_DIR, ".env"), override=False)
+    _load_dotenv(_os.path.join(_ROOT_DIR, ".env"), override=False)
 
 # "groq" is the production default. CSV fixture values are emitted only in explicit simulation mode.
 DATA_SOURCE = _os.environ.get("DATA_SOURCE", "groq").strip().lower()
@@ -45,7 +54,7 @@ MAX_ALERTS = 100
 # "Movement" of a vision coach = change in people vs. this many seconds ago
 MOVEMENT_WINDOW_SECONDS = float(_os.environ.get("MOVEMENT_WINDOW_SECONDS", 10))
 
-_BACKEND_DIR = _os.path.dirname(_os.path.abspath(__file__))
+_STATION_DIR_UNUSED = _BACKEND_DIR
 USER_STORE_PATH = _os.environ.get("USER_STORE_PATH", _os.path.join(_BACKEND_DIR, "data", "users.json"))
 SEAT_CONFIG_PATH = _os.environ.get("SEAT_CONFIG_PATH", _os.path.join(_BACKEND_DIR, "data", "seat_config.json"))
 EVAL_LOG_PATH = _os.environ.get("EVAL_LOG_PATH", _os.path.join(_BACKEND_DIR, "data", "evaluation_log.json"))
@@ -65,3 +74,16 @@ GROQ_API_KEY = _os.environ.get("GROQ_API_KEY", "")
 GROQ_TIMEOUT_SECONDS = float(_os.environ.get("GROQ_TIMEOUT_SECONDS", 30))
 GROQ_ANALYSIS_INTERVAL_SECONDS = float(_os.environ.get("GROQ_ANALYSIS_INTERVAL_SECONDS", 5))
 FORECAST_HORIZON_SECONDS = float(_os.environ.get("FORECAST_HORIZON_SECONDS", 60))
+
+
+def refresh_groq_settings():
+    """Reload Groq settings from backend/.env if updated on disk (skipped in pytest)."""
+    global GROQ_API_KEY, GROQ_VISION_MODEL, GROQ_TIMEOUT_SECONDS, GROQ_ANALYSIS_INTERVAL_SECONDS
+    if "pytest" in _sys.modules or _os.environ.get("APP_ENV") == "test":
+        return
+    _load_dotenv(_os.path.join(_BACKEND_DIR, ".env"), override=True)
+    _load_dotenv(_os.path.join(_ROOT_DIR, ".env"), override=True)
+    GROQ_API_KEY = _os.environ.get("GROQ_API_KEY", GROQ_API_KEY)
+    GROQ_VISION_MODEL = _os.environ.get("GROQ_VISION_MODEL", GROQ_VISION_MODEL)
+    GROQ_TIMEOUT_SECONDS = float(_os.environ.get("GROQ_TIMEOUT_SECONDS", GROQ_TIMEOUT_SECONDS))
+    GROQ_ANALYSIS_INTERVAL_SECONDS = float(_os.environ.get("GROQ_ANALYSIS_INTERVAL_SECONDS", GROQ_ANALYSIS_INTERVAL_SECONDS))

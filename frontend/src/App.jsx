@@ -1,80 +1,59 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Activity, Bell, ChartNoAxesCombined, CircleHelp, LogOut, Map as MapIcon, MapPin, TrainFront, Users } from 'lucide-react';
-import useLiveData from './hooks/useLiveData';
-import { advanceSimulation, getSimulationState, getMe, logout, previousStation, resetSimulation, selectStation, setDirection } from './services/api';
+import { useEffect, useState } from 'react';
+import useMetroState from './hooks/useMetroState';
+import { getMe } from './services/api';
 import Login from './pages/Login';
-import MetroRoute from './components/MetroRoute';
-import SimulationControls from './components/SimulationControls';
-import OperationalSummary from './components/OperationalSummary';
-import TrainVisualization from './components/TrainVisualization';
-import RecommendationPanel from './components/RecommendationPanel';
-import DistributionInsight from './components/DistributionInsight';
-import CrowdMonitor from './components/CrowdMonitor';
-import OccupancyAnalytics from './components/OccupancyAnalytics';
-import VisionSection from './components/VisionSection';
-import SystemPipeline from './components/SystemPipeline';
-import PrototypeInfo from './components/PrototypeInfo';
-import AdminVisionMonitor from './components/AdminVisionMonitor';
-import ErrorBanner from './components/ErrorBanner';
+import AdminDashboard from './pages/AdminDashboard';
+import UserDashboard from './pages/UserDashboard';
 
 function Dashboard({ user }) {
-  const [systemState, setSystemState] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [statusMessage, setStatusMessage] = useState('');
-  const live = useLiveData(5000, user.role === 'ADMIN');
-  const runRequest = useCallback(async (action, label) => {
-    setIsLoading(true); setError(''); setStatusMessage(label);
-    try { const data = await action(); setSystemState(data); setStatusMessage(data.message || ''); }
-    catch (err) { setError(err.message || 'Could not update the Line 1 monitoring position.'); }
-    finally { setIsLoading(false); }
+  const metro = useMetroState(6000);
+  if (!metro.systemState?.station) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#070d1a] p-10 text-sm font-semibold text-slate-300">
+        Connecting to Mumbai Metro Line 1…
+      </div>
+    );
+  }
+  return user.role === 'ADMIN' ? (
+    <AdminDashboard user={user} {...metro} />
+  ) : (
+    <UserDashboard user={user} {...metro} />
+  );
+}
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    getMe()
+      .then((me) => {
+        setUser(me);
+        const target = me.role === 'ADMIN' ? '/admin/dashboard' : '/user/dashboard';
+        if (window.location.pathname === '/' || window.location.pathname === '/login') {
+          window.location.replace(target);
+        } else if (!window.location.pathname.startsWith(target)) {
+          window.location.replace(target);
+        }
+      })
+      .catch(() => {
+        setUser(null);
+        if (window.location.pathname !== '/login') {
+          window.location.replace('/login');
+        }
+      })
+      .finally(() => setChecking(false));
   }, []);
-  const loadState = useCallback(() => runRequest(getSimulationState, 'Refreshing Line 1 status'), [runRequest]);
-  useEffect(() => { loadState(); }, [loadState]);
-  useEffect(() => { const timer = setInterval(async () => { try { setSystemState(await getSimulationState()); } catch { /* retain last shared state */ } }, 5000); return () => clearInterval(timer); }, []);
-  const station = systemState?.station;
-  const coaches = systemState?.coaches || [];
-  const currentCoaches = coaches.filter((coach) => coach.source === 'vision' && coach.vision?.live);
-  const reportCoaches = coaches.filter((coach) => coach.source === 'vision');
-  const shared = { user, systemState, station, coaches, reportCoaches, currentCoaches,
-    recommendation: systemState?.recommendation, ...live, error, isLoading, statusMessage, loadState, runRequest };
-  if (!station) return <div className="min-h-screen bg-slate-100 p-10 text-center text-sm text-slate-600">Connecting to Mumbai Metro Line 1…</div>;
-  return user.role === 'ADMIN' ? <AdminDashboard {...shared}/> : <PassengerDashboard {...shared}/>;
+
+  if (window.location.pathname === '/login' && !user) {
+    return <Login onLogin={setUser} />;
+  }
+  if (checking || !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-100 p-10 text-sm text-slate-500">
+        Checking SmartMetro session…
+      </div>
+    );
+  }
+  return <Dashboard user={user} />;
 }
-
-function AdminDashboard(p) {
-  const nav = [['overview','Overview',Activity],['station','Station management',MapPin],['ingestion','Vision ingestion',TrainFront],['analytics','Crowd analytics',ChartNoAxesCombined],['alerts','Alerts & evaluation',Bell]];
-  return <div className="min-h-screen bg-[#0b1220] text-slate-100 lg:flex">
-    <aside className="lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-60 lg:shrink-0 lg:flex-col lg:border-r lg:border-slate-800 lg:bg-[#080e19]">
-      <div className="flex items-center gap-3 border-b border-slate-800 px-5 py-5"><span className="grid h-10 w-10 place-items-center rounded-xl bg-sky-500 text-slate-950"><TrainFront className="h-5 w-5"/></span><div><div className="text-sm font-black tracking-widest">SMARTMETRO</div><div className="text-[9px] font-bold tracking-[.18em] text-sky-300">ADMIN CONTROL CENTRE</div></div></div>
-      <nav className="flex gap-1 overflow-x-auto p-3 lg:flex-col">{nav.map(([id,label,Icon])=><a key={id} href={`#${id}`} className="flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-xs font-semibold text-slate-400 hover:bg-slate-800 hover:text-white"><Icon className="h-4 w-4"/>{label}</a>)}</nav>
-      <div className="mt-auto hidden border-t border-slate-800 p-4 lg:block"><div className="text-[9px] font-bold uppercase tracking-widest text-slate-500">Session</div><div className="mt-1 truncate text-xs text-slate-300">{p.user.email}</div><button onClick={async()=>{await logout();location.replace('/login')}} className="mt-3 flex items-center gap-2 text-xs font-bold text-slate-400 hover:text-white"><LogOut className="h-4 w-4"/>Sign out</button></div>
-    </aside>
-    <main className="min-w-0 flex-1"><header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-[#0b1220]/95 px-4 py-3 backdrop-blur sm:px-6"><div><div className="text-[9px] font-bold tracking-[.22em] text-sky-300">MUMBAI METRO · LINE 1 · BLUE LINE</div><h1 className="text-lg font-black">Metro Operations & Surveillance</h1></div><span className={`rounded-full px-3 py-2 text-[10px] font-bold ${p.health?.status==='ok'?'bg-emerald-400/10 text-emerald-300':'bg-amber-400/10 text-amber-200'}`}>BACKEND {p.health?.status==='ok'?'ONLINE':'CHECKING'}</span></header>
-      <ErrorBanner message={p.error} onRetry={p.loadState} disabled={p.isLoading}/><div className="space-y-5 p-4 sm:p-6">
-        <section id="overview"><OperationalSummary station={p.station} coaches={p.coaches} recommendation={p.recommendation} dataSource={p.systemState.data_source}/></section>
-        <section id="station" className="scroll-mt-20 space-y-4"><div className="flex items-center gap-2 text-sm font-black"><MapIcon className="h-4 w-4 text-sky-300"/>Station management</div><MetroRoute station={p.station} line={p.systemState.line}/><SimulationControls station={p.station} onNext={()=>p.runRequest(advanceSimulation,'Updating monitoring position')} onPrevious={()=>p.runRequest(previousStation,'Updating monitoring position')} onReset={()=>p.runRequest(resetSimulation,'Resetting monitoring position')} onSelect={(name)=>p.runRequest(()=>selectStation(name),`Monitoring ${name}`)} onDirection={(direction)=>p.runRequest(()=>setDirection(direction),'Changing monitoring direction')} disabled={p.isLoading}/>{p.statusMessage&&!p.isLoading&&<div className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-300">{p.statusMessage}</div>}</section>
-        <AdminVisionMonitor/>
-        <section id="analytics" className="scroll-mt-20 space-y-4"><div className="text-[10px] font-bold uppercase tracking-[.2em] text-sky-300">Coach telemetry</div><TrainVisualization coaches={p.reportCoaches} coachIds={p.systemState.coach_ids||[]} recommendation={p.recommendation}/>{p.currentCoaches.length>0&&<div className="grid gap-4 xl:grid-cols-3"><div className="xl:col-span-2"><RecommendationPanel recommendation={p.recommendation} coaches={p.currentCoaches}/></div><DistributionInsight coaches={p.currentCoaches}/></div>}{p.currentCoaches.length>0&&<div className="grid gap-4 xl:grid-cols-2"><OccupancyAnalytics coaches={p.currentCoaches}/><CrowdMonitor coaches={p.currentCoaches} recommendation={p.recommendation} station={p.station}/></div>}<SystemPipeline dataSource={p.systemState.data_source}/><PrototypeInfo sourceStatus={p.systemState.data_source?.status}/></section>
-        <section id="alerts" className="scroll-mt-20"><VisionSection vision={p.vision} evaluation={p.evaluation} health={p.health} offline={p.offline} onRefresh={p.refresh} readOnly={false}/></section><footer className="border-t border-slate-800 py-4 text-center text-[10px] text-slate-500">Admin operations · station controls change monitoring position only</footer>
-      </div></main>
-  </div>;
-}
-
-function PassengerDashboard(p) {
-  const byId=useMemo(()=>new Map(p.reportCoaches.map(c=>[Number(c.id),c])),[p.reportCoaches]);
-  const latest=p.reportCoaches.map(c=>c.vision?.timestamp).filter(Boolean).sort().at(-1);
-  const advisories=(p.vision?.alerts||[]).filter(a=>a.type==='critical'||a.type==='warning').slice(0,3);
-  return <div className="min-h-screen bg-[#f4f7fb] text-slate-900"><header className="bg-[#071a35] text-white"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4"><a href="#home" className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-blue-500"><TrainFront className="h-5 w-5"/></span><span><b className="block text-sm tracking-[.16em]">SMARTMETRO</b><small className="text-[9px] uppercase tracking-[.18em] text-blue-200">Passenger information</small></span></a><nav className="flex gap-5 text-xs font-semibold text-blue-100"><a href="#home">Home</a><a href="#route">Line 1 Route</a><a href="#coaches">Coach Availability</a><a href="#advisories">Advisories</a></nav><button onClick={async()=>{await logout();location.replace('/login')}} className="rounded-lg border border-white/20 px-3 py-2 text-xs font-bold"><LogOut className="mr-1 inline h-3.5 w-3.5"/>Sign out</button></div></header>
-    <main id="home" className="mx-auto max-w-7xl space-y-7 px-4 py-6 sm:px-6">{p.error&&<ErrorBanner message={p.error} onRetry={p.loadState} disabled={p.isLoading}/>}<section className="overflow-hidden rounded-3xl bg-gradient-to-br from-[#0b2b58] to-[#1452a0] p-6 text-white shadow-xl sm:p-9"><div className="max-w-3xl"><div className="text-[10px] font-black uppercase tracking-[.24em] text-sky-200">Mumbai Metro Line 1 · Blue Line</div><h1 className="mt-3 text-3xl font-black sm:text-5xl">A calmer way to board.</h1><p className="mt-3 max-w-xl text-sm leading-relaxed text-blue-100">Check the latest crowd estimates and choose a less crowded coach before you travel.</p><div className="mt-6 flex flex-wrap items-center gap-3"><span className="rounded-full bg-white/10 px-4 py-2 text-xs font-bold">Ghatkopar ↔ Versova</span><span className="text-xs text-blue-100">Monitoring position · {p.station.current}</span></div></div></section>
-      <section className="grid gap-4 sm:grid-cols-3"><StationCard label="Previous station" value={p.station.previous||'Route origin'}/><StationCard label="Current station" value={p.station.current} active/><StationCard label="Next station" value={p.station.next||'Route endpoint'}/></section><section id="route" className="scroll-mt-20"><MetroRoute station={p.station} line={p.systemState.line}/></section>
-      <section id="coaches" className="scroll-mt-20 space-y-4"><div><div className="text-[10px] font-black uppercase tracking-[.2em] text-blue-700">Boarding information</div><h2 className="mt-1 text-2xl font-black">Coach availability</h2><p className="mt-1 text-sm text-slate-500">Estimates come from the latest available image analysis.</p></div><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{(p.systemState.coach_ids||[1,2,3,4]).map(id=><PassengerCoach key={id} coach={byId.get(Number(id))} recommended={Number(p.recommendation?.coach_id)===Number(id)}/>)}</div></section>
-      <section className="grid gap-5 lg:grid-cols-3"><div className="rounded-2xl border border-blue-100 bg-white p-6 shadow-sm lg:col-span-2"><div className="text-[10px] font-black uppercase tracking-[.2em] text-blue-700">Your recommended coach</div>{p.recommendation?<div className="mt-2 flex flex-wrap items-end justify-between gap-4"><div><div className="text-4xl font-black">COACH {p.recommendation.coach_id}</div><div className="mt-1 text-sm font-bold text-emerald-700">{p.recommendation.density_status} CROWD · {p.recommendation.occupancy_percentage}% estimated occupancy</div><p className="mt-2 max-w-xl text-sm text-slate-500">{p.recommendation.reason||'Based on the latest available coach estimates.'}</p></div><Users className="h-10 w-10 text-blue-600"/></div>:<div className="mt-3 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">Recommendation unavailable until fresh coach estimates arrive.</div>}</div><div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"><div className="text-[10px] font-black uppercase tracking-[.2em] text-slate-500">Last crowd update</div><div className="mt-2 text-sm font-bold">{latest||'No recent analysis available'}</div><div className="mt-2 text-xs text-slate-500">{p.vision?.any_live?'Current crowd information is available.':'Crowd information may be delayed or temporarily unavailable.'}</div></div></section>
-      <section id="advisories" className="scroll-mt-20 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-center gap-2"><Bell className="h-4 w-4 text-blue-700"/><h2 className="text-base font-black">Travel advisories</h2></div>{advisories.length?<ul className="mt-3 space-y-2">{advisories.map(a=><li key={a.id} className={`rounded-lg px-3 py-2 text-sm ${a.type==='critical'?'bg-rose-50 text-rose-800':'bg-amber-50 text-amber-800'}`}>{a.message}</li>)}</ul>:<p className="mt-3 text-sm text-slate-500">{p.vision?.any_live?'No high or critical crowd advisory is active.':'Advisories appear when recent coach analysis is available.'}</p>}</section><footer className="flex items-center justify-between border-t border-slate-200 py-4 text-xs text-slate-500"><span>SmartMetro · Mumbai Metro Line 1</span><span className="inline-flex items-center gap-1"><CircleHelp className="h-3.5 w-3.5"/>Crowd estimates update automatically</span></footer>
-    </main></div>;
-}
-
-function StationCard({label,value,active=false}){return <div className={`rounded-2xl border p-5 shadow-sm ${active?'border-blue-200 bg-blue-50':'border-slate-200 bg-white'}`}><div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">{label}</div><div className={`mt-2 text-xl font-black ${active?'text-blue-800':'text-slate-800'}`}>{value}</div></div>;}
-function PassengerCoach({coach,recommended}){const data=coach?.vision;const available=!!data;const density=available?coach.density_status:'NO DATA';const tint=density==='CRITICAL'?'bg-rose-500':density==='HIGH'?'bg-orange-500':density==='MODERATE'?'bg-amber-400':'bg-emerald-500';return <article className={`rounded-2xl border bg-white p-5 shadow-sm ${recommended?'border-blue-500 ring-2 ring-blue-100':'border-slate-200'}`}><div className="flex items-start justify-between"><div><div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">Coach</div><h3 className="text-2xl font-black">C{coach?.id||'—'}</h3></div>{recommended&&<span className="rounded-full bg-blue-700 px-2.5 py-1 text-[8px] font-black text-white">RECOMMENDED</span>}</div><div className="mt-5 text-3xl font-black">{available?coach.current_load:'—'}<span className="ml-1 text-sm font-semibold text-slate-400">{available?`/ ${coach.capacity} people`:'passengers'}</span></div><div className="mt-1 text-xs text-slate-500">Occupancy {available?`${coach.occupancy_percentage}%`:'unavailable'}</div><div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100"><div className={`h-full ${tint}`} style={{width:available?`${Math.min(100,coach.occupancy_percentage)}%`:'0%'}}/></div><div className="mt-3 flex justify-between"><span className={`rounded-full px-2.5 py-1 text-[9px] font-black ${available?`${tint} text-white`:'bg-slate-100 text-slate-500'}`}>{density}</span><span className="text-[10px] text-slate-500">{available?`${coach.available_capacity} capacity left`:'No estimate'}</span></div><div className="mt-3 text-[9px] font-semibold text-slate-400">{available?data.live?'Latest estimate · current':'Latest estimate · may be delayed':'No recent analysis available'}</div></article>;}
-
-export default function App(){const [user,setUser]=useState(null);const [checking,setChecking]=useState(true);useEffect(()=>{getMe().then(me=>{setUser(me);const target=me.role==='ADMIN'?'/admin/dashboard':'/user/dashboard';if(location.pathname==='/'||location.pathname==='/login')location.replace(target);else if(!location.pathname.startsWith(target))location.replace(target);}).catch(()=>{setUser(null);if(location.pathname!=='/login')location.replace('/login');}).finally(()=>setChecking(false));},[]);if(location.pathname==='/login'&&!user)return <Login onLogin={setUser}/>;if(checking||!user)return <div className="p-10 text-center text-sm text-slate-500">Checking SmartMetro session…</div>;return <Dashboard user={user}/>;}

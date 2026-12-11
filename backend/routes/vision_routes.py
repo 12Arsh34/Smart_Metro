@@ -21,6 +21,7 @@ from vision.density import compute_stats
 
 log = logging.getLogger(__name__)
 _TEST_ANALYSIS_LOCK = threading.Lock()
+_EXTERNAL_ANALYSIS_LOCK = threading.Lock()
 
 vision_bp = Blueprint("vision", __name__, url_prefix="/api/vision")
 groq_bp = Blueprint("groq_admin", __name__, url_prefix="/api/admin/groq")
@@ -37,9 +38,9 @@ def _public_frame(item):
             "analysis_url": f"/api/vision/frames/{item['frame_id']}/analysis"}
 
 
-def _analyze_received_frame(data, coach_id, source, captured_at=None, filename="frame.jpg", is_test=False):
+def _analyze_received_frame(data, coach_id, source, captured_at=None, filename="frame.jpg", is_test=False, force=False):
     if is_test and not _TEST_ANALYSIS_LOCK.acquire(blocking=False):
-        return {"error": "A Groq test analysis is already running. Try again shortly."}, 409
+        return {"error": "A vision test analysis is already running. Try again shortly."}, 409
     try:
         frame = g.frame_store.receive(data, coach_id, source, captured_at, filename, is_test)
     except Exception:
@@ -51,6 +52,31 @@ def _analyze_received_frame(data, coach_id, source, captured_at=None, filename="
             _TEST_ANALYSIS_LOCK.release()
         return {"frame": _public_frame(g.frame_store.get(frame["frame_id"])), "duplicate": True,
                 "analysis": frame.get("analysis"), "test_analysis": bool(is_test)}, 200
+    cached = None if force else g.frame_store.find_cached_analysis(frame["sha256"])
+    if cached and cached.get("analysis"):
+        try:
+            reused = dict(cached["analysis"])
+            reused["coach_id"] = coach_id
+            reused["cached"] = True
+            if not is_test:
+                reused_ingest = {**reused, "source": "groq_vision"}
+                normalized = g.vision.ingest(reused_ingest)
+                normalized.update(source="groq_vision", model=cached.get("model"), processing_ms=0.0, cached=True)
+                g.vision.set_frame(coach_id, data)
+                g.vision.set_analysis_status("ok")
+            else:
+                normalized = reused
+            saved = g.frame_store.update(frame["frame_id"], "COMPLETED", cached.get("model"), 0.0, normalized)
+            return {"frame": _public_frame(saved), "analysis": normalized, "cached": True, "test_analysis": bool(is_test)}, 200
+        finally:
+            if is_test:
+                _TEST_ANALYSIS_LOCK.release()
+    if not _EXTERNAL_ANALYSIS_LOCK.acquire(blocking=False):
+        g.frame_store.update(frame["frame_id"], "FAILED", error="Another vision analysis job is currently active")
+        if is_test:
+            _TEST_ANALYSIS_LOCK.release()
+        return {"frame": _public_frame(g.frame_store.get(frame["frame_id"])),
+                "error": "Another vision analysis job is currently active. Try again shortly."}, 409
     started = time.perf_counter()
     try:
         g.frame_store.update(frame["frame_id"], "ANALYZING")
@@ -86,6 +112,7 @@ def _analyze_received_frame(data, coach_id, source, captured_at=None, filename="
                 "error": "Groq response failed backend validation", "details": exc.errors}, 502
     except GroqVisionError as exc:
         message = str(exc)
+        retry_after = getattr(exc, "retry_after_seconds", None)
         processing_ms = round((time.perf_counter() - started) * 1000, 1)
         status = "rate_limited" if "rate limit" in message.lower() else (
             "authentication_failed" if "(401)" in message else "api_error")
@@ -95,9 +122,14 @@ def _analyze_received_frame(data, coach_id, source, captured_at=None, filename="
         if not is_test:
             g.vision.set_analysis_status("error", message)
         log.warning("Groq frame analysis failed for %s: %s", coach_id, message)
-        return {"frame": _public_frame(g.frame_store.get(frame["frame_id"])), "error": message,
-                "last_valid_telemetry_retained": (not is_test and g.vision.coach(coach_id) is not None)}, 502
+        payload = {"frame": _public_frame(g.frame_store.get(frame["frame_id"])), "error": message,
+                   "status": status,
+                   "last_valid_telemetry_retained": (not is_test and g.vision.coach(coach_id) is not None)}
+        if retry_after is not None:
+            payload["retry_after_seconds"] = retry_after
+        return payload, 502
     finally:
+        _EXTERNAL_ANALYSIS_LOCK.release()
         if is_test:
             _TEST_ANALYSIS_LOCK.release()
 
@@ -323,10 +355,21 @@ def get_frame_analysis(frame_id):
         "processing_ms": item["processing_ms"], "analysis": item["analysis"], "error": item["error"]})
 
 
+def _annotated_image_for(path: Path):
+    stem = path.stem.lower().replace(" ", "")
+    output_dir = Path(__file__).resolve().parents[1] / "demo_output"
+    candidate = output_dir / f"{stem}_result.png"
+    return candidate.resolve() if candidate.is_file() else None
+
+
 @groq_bp.route("/status", methods=["GET"])
 @require_admin
 def groq_status():
-    return jsonify(g.frame_store.groq_status(bool(config.GROQ_API_KEY), config.GROQ_VISION_MODEL))
+    if hasattr(config, "refresh_groq_settings"):
+        config.refresh_groq_settings()
+    status = g.frame_store.groq_status(bool(config.GROQ_API_KEY), config.GROQ_VISION_MODEL)
+    status["cache"] = g.frame_store.cache_summary()
+    return jsonify(status)
 
 
 @groq_bp.route("/test-connection", methods=["POST"])
@@ -363,10 +406,26 @@ def list_stored_images():
     images = []
     for image_id, path in _stored_images().items():
         stat = path.stat()
-        info = g.frame_store.inspect_image(path.read_bytes())
-        images.append({"image_id": image_id, "filename": path.name, "coach_id": "UNASSIGNED",
-            "width": info["width"], "height": info["height"], "size_bytes": stat.st_size,
-            "image_url": f"/api/admin/groq/stored-images/{image_id}/image"})
+        raw = path.read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        info = g.frame_store.inspect_image(raw)
+        annotated = _annotated_image_for(path)
+        cached = g.frame_store.find_cached_analysis(digest)
+        images.append({
+            "image_id": image_id,
+            "filename": path.name,
+            "coach_id": "UNASSIGNED",
+            "width": info["width"],
+            "height": info["height"],
+            "size_bytes": stat.st_size,
+            "sha256": digest,
+            "image_url": f"/api/admin/groq/stored-images/{image_id}/image",
+            "annotated_available": bool(annotated),
+            "annotated_url": f"/api/admin/groq/stored-images/{image_id}/annotated" if annotated else None,
+            "cached_analysis": cached["analysis"] if cached else None,
+            "cached_at": cached["received_at"] if cached else None,
+            "processing_ms": cached["processing_ms"] if cached else None,
+        })
     return jsonify({"items": images, "total": len(images)})
 
 
@@ -379,19 +438,31 @@ def get_stored_demo_image(image_id):
     return send_file(path, conditional=True, max_age=0)
 
 
+@groq_bp.route("/stored-images/<image_id>/annotated", methods=["GET"])
+@require_admin
+def get_stored_demo_annotated(image_id):
+    path = _stored_images().get(image_id)
+    annotated = _annotated_image_for(path) if path else None
+    if not annotated:
+        return jsonify({"error": "Annotated image not found"}), 404
+    return send_file(annotated, conditional=True, max_age=0)
+
+
 @groq_bp.route("/stored-images/<image_id>/test", methods=["POST"])
 @require_admin
 def analyze_stored_demo_image(image_id):
     path = _stored_images().get(image_id)
     if not path:
         return jsonify({"error": "Stored image not found"}), 404
-    coach_id = normalize_coach_id((request.get_json(silent=True) or {}).get("coach_id")) or "UNASSIGNED"
+    body = request.get_json(silent=True) or {}
+    coach_id = normalize_coach_id(body.get("coach_id")) or "UNASSIGNED"
+    force = bool(body.get("force", False))
     data = path.read_bytes()
     try:
         g.frame_store.inspect_image(data)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
-    payload, status = _analyze_received_frame(data, coach_id, "stored_demo", filename=path.name, is_test=True)
+    payload, status = _analyze_received_frame(data, coach_id, "stored_demo", filename=path.name, is_test=True, force=force)
     return jsonify(payload), status
 
 

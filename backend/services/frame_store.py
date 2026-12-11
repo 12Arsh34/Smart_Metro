@@ -142,6 +142,26 @@ class FrameStore:
             row = db.execute("SELECT * FROM frames WHERE frame_id=?", (frame_id,)).fetchone()
         return self._row(row) if row else None
 
+    def find_cached_analysis(self, sha256):
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM frames WHERE sha256=? AND status='COMPLETED' AND analysis_json IS NOT NULL ORDER BY received_at DESC LIMIT 1",
+                (sha256,),
+            ).fetchone()
+        return self._row(row) if row else None
+
+    def cache_summary(self):
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT COUNT(*) AS total_frames, COUNT(DISTINCT CASE WHEN status='COMPLETED' THEN sha256 END) AS cached_unique_images, SUM(CASE WHEN status='COMPLETED' THEN 1 ELSE 0 END) AS completed_count, SUM(CASE WHEN status='FAILED' THEN 1 ELSE 0 END) AS failed_count FROM frames"
+            ).fetchone()
+        return {
+            "total_frames": row["total_frames"] or 0,
+            "cached_unique_images": row["cached_unique_images"] or 0,
+            "completed_count": row["completed_count"] or 0,
+            "failed_count": row["failed_count"] or 0,
+        }
+
     def get_image_path(self, frame_id):
         with self._connect() as db:
             row = db.execute("SELECT file_path FROM frames WHERE frame_id=?", (frame_id,)).fetchone()

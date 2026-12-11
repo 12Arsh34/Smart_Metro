@@ -5,7 +5,11 @@ import sys
 import os
 from dotenv import load_dotenv
 
-load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"))
+_BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+_ROOT_DIR = os.path.dirname(_BACKEND_DIR)
+if "pytest" not in sys.modules and os.environ.get("APP_ENV") != "test":
+    load_dotenv(os.path.join(_BACKEND_DIR, ".env"), override=False)
+    load_dotenv(os.path.join(_ROOT_DIR, ".env"), override=False)
 
 # Ensure backend/ is on the path when run directly
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -66,6 +70,8 @@ def create_app(vision_service: VisionStateService = None, frame_store: FrameStor
     # ------------------------------------------------------------------
     @app.route("/api/health", methods=["GET"])
     def health():
+        if hasattr(config, "refresh_groq_settings"):
+            config.refresh_groq_settings()
         return jsonify({
             "status": "ok",
             "system": "SmartMetro",
